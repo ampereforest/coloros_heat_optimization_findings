@@ -232,3 +232,12 @@ See [`docs/KERNEL-GKI-TWEAKS.md`](docs/KERNEL-GKI-TWEAKS.md) for adding `CONFIG_
 ## License
 
 All custom C/C++/Java sources, Python patch scripts, init files, and documentation in this repository are licensed under the [MIT License](LICENSE). Prebuilt binaries under [`prebuilt/`](prebuilt/) comprise our custom-compiled helpers and patched Nyako runtime hooks required for ColorOS 17 V6 integration; no proprietary Qualcomm/Xiaomi/OPPO stock HAL blobs are redistributed here.
+
+
+---
+
+## v9.0 Batch-2 Update (`PLZ110_17.0.1.200` — Idle Cooling, Haptics v3.1, USB Dialog & LTPO v6)
+- **Aggressive Idle Cooling (`cos17_thermal_once` v12, `xtouch_tune` v2, `init.cos17_dada_perf.rc`):** Eliminated `xtouch_tune` 4 Hz sleep polling, phantom `dream:doze` AOD wakelock, and 125–250 Hz `memlat`/`bwmon` bus polling (`sample_ms=20`, `policy0 hispeed=384000`, `GPU 160 MHz`). Idle CPU under USB + 5G + Wi-Fi Hotspot dropped `3.10% -> 1.15%–1.39%`, with `policy0` at `97.5%–98.5%` on `384 MHz` and `policy6` `100.0%` on `1017.6 MHz` (zero active performance loss).
+- **Haptics v3.1 + Settings Cleanup (`xmvibproxy_v3.cpp`, `Settings.apk`):** Zero-TTL `linearmotor` reads and verified **5.36× live PMIC `0xf048` voltage sweep (`1,100 -> 2,450 -> 5,900 mV`)** while preserving Xiaomi factory RTP waveforms; removed custom `Haptics Style` slider cleanly from Settings.
+- **USB `"Use USB for..."` Popup Fix (`SystemUI.apk`):** Fixed Xiaomi CDP/USB-C `PlugType=1` (`AC powered=true, USB=false`) & clean-flash early-return in `UsbstartReceiver` and `UsbService.isUsbConnected()` using sticky `USB_STATE` `configured=true` detection (zero wall-charger false popups).
+- **`17.0.1.200` LTPO Rebase (`src/ltpo/overlay.cpp` v6 + `configs/oplus_vrr_config.json`):** Rebased `overlay.so` to `17.0.1.200` `surfaceflinger` Build ID `50c3cecc6f37566e293dd7a20e157aba` (`v6-hw-ltpo-std60-200-ready`). Verified `High` (`120 -> 10 -> 1 Hz`), `Standard` (`60 -> 10 -> 1 Hz`), 15-second Full-Screen AoD (0 soft reboots), and TikTok `High` + `Supported Apps` (`30/60 Hz` video -> `1 Hz` paused -> `120 Hz` comments, zero `90 Hz` fallback).

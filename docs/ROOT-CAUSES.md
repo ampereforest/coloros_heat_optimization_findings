@@ -180,3 +180,26 @@ This document catalogs every root cause identified through live thermal, CPU/GPU
 ### 9.4 Premium Haptics v3 (`src/haptics/xmvibproxy_v3.cpp`)
 - **Root Cause:** The prior proxy (`xmvibproxy_v2`) used a concave `powf(u, 0.85f)` voltage curve (`1.45 V -> 7.85 V` near-rail rattle) and long synthetic `500..529` sine bursts (`13–54 ms`, off-resonance `194 Hz` buzz), producing harsh, buzzy feedback compared to stock Xiaomi AAC/RichTap haptics.
 - **Fix:** Audited `/odm/bin/hw/vendor.xiaomi.hardware.vibratorfeature.service` (confirming wide `1.14–8.20 V` DAC range + zero-EBUSY `mCurrMagnitudeExtOnce` patch), added `vendor.aihaptic.*` tuning props, and rewrote `xmvibproxy_v3.cpp` to route all 3 `Settings` Haptics Style stops (`0=Crisp & Rich`, `1=Smooth & Plush`, `2=Tight & Snappy`) directly onto Xiaomi's factory-calibrated `/odm/firmware/*_P_RTP.bin` hardware waveforms with a smooth perceptual convex curve `powf(u, 1.35f)` (`1,180..5,580 mV`, zero chassis rattle at 100% High) and an 8 ms Gboard typing debounce.
+
+
+---
+
+## v9.0 Batch-2 Additions (`PLZ110_17.0.1.200(CN01)` — Idle Cooling, Haptics v3.1, USB Dialog & LTPO Rebase)
+
+### 1. Aggressive Idle Cooling Under USB + 5G + Wi-Fi Hotspot (Zero Active Perf Loss)
+- **Root Causes Identified on Live `17.0.1.200`:**
+  1. `xtouch_tune` v1 polled backlight/touch state at 4 Hz (`usleep(250000)`) even while screen was OFF (`bl == 0`). Fixed in `xtouch_tune` v2 with `10s` deep-idle backoff once `bl==0 && DOUBLETAP==1` verified (`4 -> 0` ticks/30s).
+  2. Phantom `DOZE_WAKE_LOCK 'dream:doze'` held whenever `Setting_AodEnable=1` remained desynced from `Setting_AodSwitchEnable=0`. Fixed in `cos17_thermal_once` v12 (`HYGIENE_VER=92`) by syncing `Setting_AodEnable=0`, `doze_always_on=0`, `doze_enabled=0` whenever `Setting_AodSwitchEnable=0`, plus removing `com.heytap.accessory` from the Doze whitelist.
+  3. High-frequency bus polling (`memlat_settings/sample_ms=8` at 125 Hz, `bwmon-llcc-{prime,gold}/sample_ms=4` at 250 Hz) + `policy0/walt/hispeed_freq=556800` caused 28.5% idle frequency excursions above `556 MHz`. Tuned in `init.cos17_dada_perf.rc` (`memlat=20`, `bwmon-llcc-{prime,gold}=20`, `cpucp_sample_ms=20`, `policy0 hispeed=384000`, `rtg_boost=556800`, `down_rate_limit_us=0`) while keeping `up_rate_limit_us=4000` and uncapped `3.53 / 4.32 GHz` max clocks.
+
+### 2. Haptics v3.1 (`xmvibproxy`) & `Settings.apk` Cleanup
+- **Root Cause:** Hardware SPMI bus tracing (`spmi/spmi_write_begin` on PMIC `sid=07 addr=0xf048` `VMAX_CFG`, 50 mV/LSB) proved `qcom-hv-haptics.ko` scales real coil voltage via `EVIOCSFF` `u.periodic.magnitude`, but `xmvibproxy` cached `linearmotor` with a 40 ms TTL and conservative `1,180..5,580 mV` bounds.
+- **Fix:** `xmvibproxy` v3.1 drops `linearmotor` TTL to 0 ms (`<0.08 ms` sysfs read) and widens the perceptual convex sweep across `850..6,600 mV` (`0xf048`: `0x16` = 1,100 mV @ 300 -> `0x31` = 2,450 mV @ 1200 -> `0x76` = 5,900 mV @ 2400, **5.36× voltage range**). Completely removed custom `DadaHapticsProfilePreference` (`Haptics Style` slider) from `Settings.apk`.
+
+### 3. Clean-Flash & Xiaomi CDP/USB-C `PlugType=1` Missing `"Use USB for..."` Popup (`SystemUI.apk`)
+- **Root Cause:** ColorOS disables AOSP `UsbDeviceManager` notifications and routes `"Use USB for..."` exclusively through `SystemUI`'s `OplusUsbUI` + `UsbstartReceiver` + `UsbService`. On Xiaomi 15 (`dada`), PC CDP / USB-C 1.6A+ ports report `PlugType=1` (`BATTERY_PLUGGED_AC`, `USB powered: false`) while enumerating USB data (`USB_STATE` `connected=true, configured=true`). `UsbstartReceiver` returned early (`"UsbPortSupport so return"`) and `UsbService.isUsbConnected()` strictly checked `getPlugged() == 2`, causing `UsbService` to self-terminate after 2,000 ms without showing the popup.
+- **Fix:** Patched `UsbstartReceiver.smali` (do not skip when `USB_STATE` has `configured=true`) and `UsbService.isUsbConnected()` (accept `getPlugged() == 1` when sticky `USB_STATE` carries `connected=true && configured=true`; dumb AC wall chargers never set `configured=true`).
+
+### 4. `PLZ110_17.0.1.200` LTPO Rebase (`overlay.so` v6), Full-Screen AoD & TikTok 60/120 Hz
+- **Root Cause:** Upgrading `/system/bin/surfaceflinger` from `17.0.0.107` to `17.0.1.200` changed the ELF GNU Build ID (`856e1aaf...` -> `50c3cecc6f37566e293dd7a20e157aba`) and function offsets, causing `overlay.so` v5 to abort safely with `build-id-mismatch` and leaving `debug.nyako.ltpo.sf_idle=0` permanently (`120 Hz` stuck).
+- **Fix:** Rebased `overlay.cpp` (v6, `v6-hw-ltpo-std60-200-ready`) to all 7 verified `17.0.1.200` `surfaceflinger` offsets (`composite=0x2052b8`, `animBranch=0x2074b4`, `setPolicy=0x2c3360`, `getOrCreateBuffers=0x4d43d0`, `nullRet=0x4d460c`, `changeRefreshRate=0x4d4814`, `animate=0x4d4cc8`), preserving zero-CPU futex-pipe `High` (`120 -> 10 -> 1 Hz`), `Standard` (`60 -> 10 -> 1 Hz`), and Full-Screen AoD stability. Added global TikTok (`com.ss.android.ugc.trill`, `com.zhiliaoapp.musically`, `com.zhiliaoapp.musically.go`) to `sw_whitelist_3rd` in `oplus_vrr_config.json` alongside `rateId="3-1-2-3"` in `refresh_rate_config.xml`.

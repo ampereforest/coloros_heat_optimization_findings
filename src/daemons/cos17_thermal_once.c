@@ -27,7 +27,7 @@
 typedef int (*prop_set_fn)(const char* key, const char* value);
 typedef int (*prop_get_fn)(const char* key, char* value);
 
-#define HYGIENE_VER "91"
+#define HYGIENE_VER "92"
 #define GBOARD_IME "com.google.android.inputmethod.latin/com.google.android.inputmethod.latin.LatinIME"
 
 static void write_node(const char* path, const char* val) {
@@ -125,6 +125,7 @@ static const char* const kNetDenyPkgs[] = {
     "com.oplus.romupdate",
     "com.heytap.cloud",
     "com.oplus.statistics.rom",
+    "com.heytap.accessory",
 };
 
 /* Verified non-1000 isolated UIDs ONLY */
@@ -140,6 +141,7 @@ static const char* const kBgThrottlePkgs[] = {
     "com.oplus.romupdate",
     "com.heytap.cloud",
     "com.oplus.statistics.rom",
+    "com.heytap.accessory",
 };
 
 /* On-demand functional packages: networking & bound execution allowed (preserves 2x2 Clock widgets & Gallery AI) */
@@ -163,6 +165,7 @@ static const char* const kDozeUnwhitelistPkgs[] = {
     "-com.oplus.sau",
     "-com.oplus.ota",
     "-com.oplus.romupdate",
+    "-com.heytap.accessory",
     "-com.heytap.cloud",
     "-com.heytap.themestore",
 };
@@ -191,6 +194,8 @@ static const char* const kUid1000QuietPkgs[] = {
     "com.oplus.powermonitor",
     "com.oplus.olc",
     "com.oplus.sau",
+    "com.oplus.customize.coreapp",
+    "com.oplus.atlas",
 };
 
 static const char* const kBgAppOps[] = {
@@ -448,7 +453,20 @@ int main(void) {
                                  "android.permission.ACCESS_LOCAL_NETWORK", NULL};
             run_cmd(wfd_grant);
         }
-        set_prop_safe("persist.sys.cos17.hygiene_ver", HYGIENE_VER);
+            /* v12: Reduce memlat_wq idle polling (8ms -> 20ms, zero active perf loss) */
+    write_node("/sys/devices/system/cpu/bus_dcvs/memlat_settings/sample_ms", "20");
+
+    /* v12: Fix phantom DOZE_WAKE_LOCK ('dream:doze') when user has AOD turned OFF (Setting_AodSwitchEnable=0) */
+    if (!is_setting_one("secure", "Setting_AodSwitchEnable")) {
+        char* aod1[] = {"/system/bin/cmd", "settings", "put", "secure", "Setting_AodEnable", "0", NULL};
+        char* aod2[] = {"/system/bin/cmd", "settings", "put", "secure", "doze_always_on", "0", NULL};
+        char* aod3[] = {"/system/bin/cmd", "settings", "put", "secure", "doze_enabled", "0", NULL};
+        run_cmd_paced(aod1);
+        run_cmd_paced(aod2);
+        run_cmd_paced(aod3);
+    }
+
+    set_prop_safe("persist.sys.cos17.hygiene_ver", HYGIENE_VER);
     }
     return 0;
 }

@@ -93,22 +93,42 @@ static int run_daemon(int fd) {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DT2W daemon started");
 
     int last_bl = -1;
+    int sleep_verified = 0;
     for (;;) {
         int bl = read_backlight();
-        int en = dt2w_prop_enabled();
-        if (en && bl == 0) {
-            int32_t v[4] = {0};
-            if (get_mode(fd, MODE_DOUBLETAP, v) == 0 && v[0] == 0) {
-                apply_tuning(fd);
-                set_mode(fd, MODE_DOUBLETAP, 1);
-                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                    "restored DOUBLETAP=1 & tuning on sleep (nonui unchanged)");
-            } else if (last_bl > 0) {
-                apply_tuning(fd);
-            }
+        if (bl > 0) {
+            sleep_verified = 0;
+            last_bl = bl;
+            sleep(1);
+            continue;
         }
-        last_bl = bl;
-        usleep(250000);
+        if (bl == 0) {
+            if (last_bl != 0 || !sleep_verified) {
+                int en = dt2w_prop_enabled();
+                if (en) {
+                    int32_t v[4] = {0};
+                    if (get_mode(fd, MODE_DOUBLETAP, v) == 0 && v[0] == 0) {
+                        apply_tuning(fd);
+                        set_mode(fd, MODE_DOUBLETAP, 1);
+                        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                            "restored DOUBLETAP=1 & tuning on sleep (nonui unchanged)");
+                    } else if (last_bl > 0) {
+                        apply_tuning(fd);
+                    }
+                    // Re-verify once after 2s on fresh screen-off, then enter 10s deep-idle backoff
+                    if (last_bl != 0) {
+                        last_bl = 0;
+                        sleep(2);
+                        continue;
+                    }
+                    sleep_verified = 1;
+                }
+            }
+            last_bl = 0;
+            sleep(10);
+            continue;
+        }
+        sleep(2);
     }
 }
 

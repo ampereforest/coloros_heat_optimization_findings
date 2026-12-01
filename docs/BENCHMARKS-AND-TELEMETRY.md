@@ -172,3 +172,35 @@ Verified after a full clean flash (`fastboot flash super` + `erase userdata` + `
 | **High (`2400`)** | `5,022 mV` (`ok=1`) | `4,018 mV` (`ok=1`) | `0` / `0` |
 
 - Rebootless Haptics Style switching verified across all 3 stops (`0=Crisp & Rich`, `1=Smooth & Plush` `rtp=163/162/183`, `2=Tight & Snappy` `rtp=86/91/84` `8–10 ms`) with `0` `getExtension failed`, `0` `rc=-16 EBUSY`, and `0` SELinux AVCs.
+
+
+---
+
+## v9.0 Batch-2 Live Telemetry (`PLZ110_17.0.1.200(CN01)`, `d90f8986`)
+
+### 1. Idle Cooling Under USB + 5G (`rmnet_data1`) + Wi-Fi Hotspot (`wlan2`) + OLED OFF
+| Metric (30s Window) | BEFORE (`v9.0` initial) | AFTER (`cos17_thermal_once` v12 + `xtouch_tune` v2 + `bwmon/memlat=20` + `p0=384M`) | Delta |
+|---|---|---|---|
+| `CPU_BUSY_30S` | `3.10%` | **`1.15% – 1.39%`** | **-55% to -63%** |
+| `policy0` Residency `> 556.8 MHz` | `28.5%` (`4.09s` @ `2.22 GHz`) | **`0.70% – 1.40%`** (**`97.5% – 98.5%` @ `384 MHz` floor**) | **-95% to -97.5%** |
+| `policy6` Residency @ `1017.6 MHz` Floor | `<100%` | **`100.00%`** (`3007/3007` ticks) | **0 prime spikes** |
+| `GPU` Idle Clock (`kgsl-3d0`) | `222 MHz` | **`160 MHz` (`min_pwrlevel=13`)** | **Min floor** |
+| `memlat_wq` / `bwmon_wq` / `xtouch_tune` | `36 / 12 / 4` ticks | **`9–10 / <4 / 0` ticks** | **-72% / eliminated / -100%** |
+| Wake Locks / Wakefulness | `dream:doze` (`Dozing`) | **`Wake Locks: size=0` (`Asleep`)** | **Phantom doze fixed** |
+| `battery` / `quiet_therm` / `pa_therm0` | `39.1°C` (stalled) / `41.96°C` / `42.97°C` | **`38.1°C` (falling) / `40.18°C` / `41.23°C`** | **`-1.0°C / -1.8°C / -1.7°C`** |
+
+### 2. Haptics v3.1 Hardware SPMI PMIC (`0xf048` `VMAX_CFG`, 50 mV/LSB) Live Sweep
+| `Haptic intensity` Setting | `XmVibProxy` v3.1 Output | PMIC `sid=07 addr=0xf048` Wire Byte | Hardware Coil Voltage |
+|---|---|---|---|
+| `300` (Min) | `amp=0.050 (1140 mV, mag=4556)` | `0x16` (`22 × 50 mV`) | **1,100 mV** |
+| `1200` (Mid) | `amp=0.227 (2456 mV, mag=9815)` | `0x31` (`49 × 50 mV`) | **2,450 mV** |
+| `2400` (Max) | `amp=0.696 (5940 mV, mag=23736)` | `0x76` (`118 × 50 mV`) | **5,900 mV (5.36× range)** |
+
+### 3. Rebased `17.0.1.200` LTPO (`overlay.so` v6), Full-Screen AoD & TikTok `High` + `Supported Apps`
+- **`High` mode (`secure=3`):** Active `120 Hz` (`sfModeId=1`, `group=41419008`) -> Idle `0.6s` `10 Hz` (`sfModeId=2`, `group=24644096`) -> Idle `1.3s` `1 Hz` (`sfModeId=3`, `group=24641792`).
+- **`Standard` mode (`secure=2`):** Active strictly `60.00 Hz` (`sfModeId=7`, `primary=[0, 60]`, never 120 Hz) -> Idle `10 Hz -> 1 Hz` (`sfModeId=2 -> 3`) -> Touch wake straight to `60.00 Hz` (`sfModeId=7`).
+- **Full-Screen AoD (15s live stress):** `DOZE -> DOZE_SUSPEND`, `activeMode id=1` (`GROUP_AUTO_1` 1 Hz DDIC AoD), **0 soft reboots, 0 crashes** (`surfaceflinger`, `system_server`, `zygote64` PIDs identical; `dmesg` 0 errors).
+- **TikTok (`com.ss.android.ugc.trill`) under `High` + `Supported Apps = ON`:**
+  - Video playback (30fps video): **`30` Hz overlay** (`renderRate=60.00 Hz`, `activeMode id=7`, LTPO matched to video FPS).
+  - Paused video: **`1` Hz overlay** (`sf_idle=1`, `activeMode id=3`, `1 Hz` HW LTPO).
+  - Comments open & scrolling: **`120` Hz overlay** (`sf_idle=0`, `activeMode id=1`, `120 Hz` LTPO, **0 `90 Hz` fallback**).

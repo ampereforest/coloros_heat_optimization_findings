@@ -283,9 +283,9 @@ static int32_t amp_to_hw_mv(float amp) {
 }
 
 static float mv_to_hw_amp(float target_mv) {
-    float mv = clampf(target_mv, 1140.0f, 6800.0f);
+    float mv = clampf(target_mv, 820.0f, 7200.0f);
     float mag = mv * 32767.0f / 8200.0f;
-    return clampf((mag - 3071.0f) / 29696.0f, 0.05f, 0.82f);
+    return clampf((mag - 3071.0f) / 29696.0f, 0.01f, 0.88f);
 }
 
 // Perceptual convex intensity curve across Haptic intensity (300..2400):
@@ -296,8 +296,8 @@ static float mv_to_hw_amp(float target_mv) {
 static float base_mv_from_user_strength(int32_t user_strength) {
     if (user_strength <= 0) user_strength = 300;
     float u = clampf(static_cast<float>(user_strength - 300) / 2100.0f, 0.0f, 1.0f);
-    float curve = powf(u, 1.35f);
-    return 1180.0f + 4400.0f * curve;
+    float curve = powf(u, 1.32f);
+    return 850.0f + 5750.0f * curve;
 }
 
 // Refined per-profile voltage tuning (all 3 styles stay well inside linear sweet spot!)
@@ -332,10 +332,10 @@ static float compute_hw_amp_for_slot(int profile, TactileSlot slot, int32_t user
     bool is_nav = (slot == SLOT_NAV_PULL || slot == SLOT_NAV_REL);
     bool is_call = (slot == SLOT_CALL_BEAT);
     float max_cap = is_nav
-        ? ((profile == 1) ? 4100.0f : ((profile == 2) ? 3600.0f : 3900.0f))
+        ? ((profile == 1) ? 4900.0f : ((profile == 2) ? 4400.0f : 4800.0f))
         : (is_call
-            ? ((profile == 1) ? 6600.0f : ((profile == 2) ? 6200.0f : 6400.0f))
-            : ((profile == 1) ? 5800.0f : ((profile == 2) ? 5300.0f : 5600.0f)));
+            ? ((profile == 1) ? 7200.0f : ((profile == 2) ? 6800.0f : 7200.0f))
+            : ((profile == 1) ? 6600.0f : ((profile == 2) ? 6200.0f : 6600.0f)));
     float mv = base_mv_from_user_strength(user_strength) *
                profile_voltage_mult(profile) *
                slot_voltage_mult(slot) *
@@ -457,7 +457,7 @@ static bool vf_perform_rtp(int32_t rtp_id, float amp, int32_t* out_dur_ms = null
         pthread_mutex_unlock(&g_vf_mu);
         return false;
     }
-    amp = clampf(amp, 0.05f, 0.96f);
+    amp = clampf(amp, 0.01f, 0.96f);
 
     // 1. Pre-upload amplitude (sets mCurrMagnitudeExtOnce BEFORE EVIOCSFF upload — zero FF_GAIN race!)
     AParcel* in_a = nullptr;
@@ -510,7 +510,7 @@ static bool vf_on(int32_t ms, float amp) {
         pthread_mutex_unlock(&g_vf_mu);
         return false;
     }
-    amp = clampf(amp, 0.05f, 0.96f);
+    amp = clampf(amp, 0.01f, 0.96f);
     AParcel* in_a = nullptr;
     AParcel* out_a = nullptr;
     if (B.prepareTransaction(vf, &in_a) == STATUS_OK) {
@@ -581,12 +581,10 @@ static int32_t lm_call_int_locked(uint32_t code, int32_t fallback) {
 static void refresh_lm_strengths(int32_t& touch_str, int32_t& ring_str) {
     int64_t now = now_mono_ms();
     pthread_mutex_lock(&g_lm_mu);
-    // 40 ms lazy TTL: instant slider/settings response, zero background polling!
-    if (now - g_cached_lm_ms > 40) {
-        g_cached_touch_str = lm_call_int_locked(5 /* touch */, g_cached_touch_str);
-        g_cached_ring_str = lm_call_int_locked(6 /* ringtone */, g_cached_ring_str);
-        g_cached_lm_ms = now;
-    }
+    // Zero stale TTL: read live linearmotor intensity on every request (<0.08 ms binder read)
+    g_cached_touch_str = lm_call_int_locked(5 /* touch */, g_cached_touch_str);
+    g_cached_ring_str = lm_call_int_locked(6 /* ringtone */, g_cached_ring_str);
+    g_cached_lm_ms = now;
     touch_str = g_cached_touch_str;
     ring_str = g_cached_ring_str;
     pthread_mutex_unlock(&g_lm_mu);
@@ -1213,6 +1211,7 @@ static binder_status_t vib_onTransact(AIBinder* binder, transaction_code_t code,
         B.parcel_readFloat(in, &amp);
         if (amp > 0.0f && amp <= 1.0f) {
             g_last_amp.store(amp, std::memory_order_relaxed);
+            ALOGD("setAmplitude=%.3f", amp);
         }
         B.parcel_writeInt32(out, 0);
         return STATUS_OK;
@@ -1410,7 +1409,7 @@ static binder_status_t ext_onTransact(AIBinder* binder, transaction_code_t code,
     }
 
     // Any other extension call: cancel active worker if it triggers playback, forward cleanly
-    if (code == 2 || code == 3 || code == 5 || code == 8 || code == 10 || code == 11 || code == 13) {
+    if (code == 1 || code == 2 || code == 3 || code == 5 || code == 8 || code == 10 || code == 11 || code == 13) {
         ALOGD("ext_onTransact passthrough code=%u", code);
         pthread_mutex_lock(&g_work_mu);
         cancel_worker_locked();

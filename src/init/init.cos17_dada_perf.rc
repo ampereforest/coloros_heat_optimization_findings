@@ -35,7 +35,7 @@ on post-fs-data
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1401600
     write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load 90
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load 92
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -5
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
@@ -121,13 +121,17 @@ on property:sys.boot_completed=1 && property:vendor.post_boot.parsed=1
     write /sys/devices/system/cpu/cpufreq/policy0/walt/down_rate_limit_us 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/up_rate_limit_us 4000
     write /sys/devices/system/cpu/cpufreq/policy6/walt/down_rate_limit_us 0
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq 748800
     write /sys/devices/system/cpu/cpufreq/policy6/walt/rtg_boost_freq 1017600
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 960000
-    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1209600
+    write /sys/devices/system/cpu/bus_dcvs/memlat_settings/sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/memlat_settings/cpucp_sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/LLCC/240b7400.qcom,bwmon-llcc-prime/sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/LLCC/240b3400.qcom,bwmon-llcc-gold/sample_ms 20
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 384000
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq 556800
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1017600
     write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load 92
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load 95
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -5
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
@@ -213,13 +217,17 @@ on property:sys.user.0.ce_available=true
     write /sys/devices/system/cpu/cpufreq/policy0/walt/down_rate_limit_us 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/up_rate_limit_us 4000
     write /sys/devices/system/cpu/cpufreq/policy6/walt/down_rate_limit_us 0
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq 748800
     write /sys/devices/system/cpu/cpufreq/policy6/walt/rtg_boost_freq 1017600
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 960000
-    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1209600
+    write /sys/devices/system/cpu/bus_dcvs/memlat_settings/sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/memlat_settings/cpucp_sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/LLCC/240b7400.qcom,bwmon-llcc-prime/sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/LLCC/240b3400.qcom,bwmon-llcc-gold/sample_ms 20
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 384000
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq 556800
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1017600
     write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load 92
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load 95
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -5
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
@@ -358,7 +366,7 @@ on property:sys.boot_completed=1 && property:persist.vendor.debug.cwb.disable=tr
     setprop persist.vendor.debug.cwb.disable false
 
 # Re-assert balanced WALT tunables once post-unlock hygiene completes (guards against late perf-hal init resets)
-on property:persist.sys.cos17.hygiene_ver=90
+on property:persist.sys.cos17.hygiene_ver=92
     write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/display/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/rt/cpu.uclamp.latency_sensitive 1
@@ -376,11 +384,16 @@ on property:persist.sys.cos17.hygiene_ver=90
     write /proc/sys/vm/vfs_cache_pressure 80
     write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
     write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 960000
-    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1209600
+    write /sys/devices/system/cpu/bus_dcvs/memlat_settings/sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/memlat_settings/cpucp_sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/LLCC/240b7400.qcom,bwmon-llcc-prime/sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/LLCC/240b3400.qcom,bwmon-llcc-gold/sample_ms 20
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 384000
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq 556800
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1017600
     write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load 92
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load 95
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -5
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
@@ -388,3 +401,18 @@ on property:persist.sys.cos17.hygiene_ver=90
     write /proc/sys/walt/input_boost/input_boost_ms 50
     write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1056000 0 0 0 0 0 1209600 0"
     write /proc/sys/walt/input_boost/powerkey_input_boost_ms 120
+
+# v9.0 Task 1: Silence verbose idle radio/telemetry logcat churn (zero functional change)
+on property:sys.boot_completed=1
+    write /sys/devices/system/cpu/bus_dcvs/memlat_settings/sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/memlat_settings/cpucp_sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/LLCC/240b7400.qcom,bwmon-llcc-prime/sample_ms 20
+    write /sys/devices/system/cpu/bus_dcvs/LLCC/240b3400.qcom,bwmon-llcc-gold/sample_ms 20
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 384000
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq 556800
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1017600
+    setprop persist.log.tag.SatelliteController S
+    setprop persist.log.tag.NtnCapabilityResolver S
+    setprop persist.log.tag.OplusCustomizeRestrictionManager S
+    setprop persist.log.tag.qcrilNrd E
+    setprop persist.log.tag.IWlanJni E

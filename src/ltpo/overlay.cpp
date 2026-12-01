@@ -1,9 +1,9 @@
-/* Pure-C++ Zero-Polling Xiaomi 15 (o3_42_0d_0a) Hardware LTPO + DisplayManagerPolicy Guard (overlay.so v4)
+/* Pure-C++ Zero-Polling Xiaomi 15 (o3_42_0d_0a) Hardware LTPO + DisplayManagerPolicy Guard (overlay.so v6 (PLZ110_17.0.1.200))
  *
  * Loaded into /system/bin/surfaceflinger via DT_NEEDED (100% rootless, zero polling loops,
  * zero SELinux AVCs, BTI+PAC safe).
  *
- * Adds RefreshRateSelector::setPolicy (+0x2cdfac) pre-guard so isolated 120 Hz LTPO modes
+ * Adds RefreshRateSelector::setPolicy (+0x2c3360) pre-guard so isolated 120 Hz LTPO modes
  * (sfModeId 1..3) and non-group-switching 120 Hz policies (sfModeId 0..5) always receive valid
  * [0.0f, >=120.1f] FpsRanges, preventing constructAvailableRefreshRates assertions.
  */
@@ -29,20 +29,20 @@
 namespace {
 
 static constexpr uint8_t kExpectedBuildId[16] = {
-    0x85, 0x6e, 0x1a, 0xaf, 0xc6, 0x2b, 0xef, 0x7b,
-    0xed, 0x56, 0x1f, 0x68, 0x9f, 0x3d, 0x79, 0xd3,
+    0x50, 0xc3, 0xce, 0xcc, 0x6f, 0x37, 0x56, 0x6e,
+    0x29, 0x3d, 0xd7, 0xa2, 0x0e, 0x15, 0x7a, 0xba,
 };
 
-static constexpr uintptr_t kOffComposite          = 0x207588;
-static constexpr uintptr_t kOffAnimBranch         = 0x209780;
-static constexpr uintptr_t kOffSetPolicy          = 0x2cdfac;
-static constexpr uintptr_t kOffGetOrCreateBuffers = 0x4d212c;
-static constexpr uintptr_t kOffGetOrCreateNullRet = 0x4d2368;
-static constexpr uintptr_t kOffChangeRefreshRate  = 0x4d2570;
-static constexpr uintptr_t kOffAnimate            = 0x4d2a24;
+static constexpr uintptr_t kOffComposite          = 0x2052b8;
+static constexpr uintptr_t kOffAnimBranch         = 0x2074b4;
+static constexpr uintptr_t kOffSetPolicy          = 0x2c3360;
+static constexpr uintptr_t kOffGetOrCreateBuffers = 0x4d43d0;
+static constexpr uintptr_t kOffGetOrCreateNullRet = 0x4d460c;
+static constexpr uintptr_t kOffChangeRefreshRate  = 0x4d4814;
+static constexpr uintptr_t kOffAnimate            = 0x4d4cc8;
 
-static constexpr uint32_t kAnimBranchOrig  = 0x5401c880u; // b.eq 0x20d090
-static constexpr uint32_t kAnimBranchPatch = 0x14000e44u; // b    0x20d090
+static constexpr uint32_t kAnimBranchOrig  = 0x5401c2c0u; // b.eq 0x20ad0c
+static constexpr uint32_t kAnimBranchPatch = 0x14000e16u; // b    0x20ad0c
 
 static constexpr int64_t kIdle10Ms         = 300;
 static constexpr int64_t kIdle1Ms          = 1000;
@@ -88,6 +88,7 @@ static int      g_last_drawn_hz = -1;
 static int64_t  g_last_overlay_update_ns = 0;
 static thread_local int g_tls_override_hz = 0;
 static uint32_t g_policy_clamp_logged = 0;
+static int      g_user_cap_hz = 120;
 
 static inline int64_t mono_ns() {
     struct timespec ts;
@@ -111,6 +112,10 @@ static inline uint64_t float_to_u64(float f) {
 static int compute_real_hz_locked(int64_t now, int native_max_hz) {
     if (native_max_hz < 1) native_max_hz = 120;
     if (native_max_hz > 240) native_max_hz = 240;
+    int cap_hz = __atomic_load_n(&g_user_cap_hz, __ATOMIC_ACQUIRE);
+    if (cap_hz >= 45 && cap_hz < native_max_hz) {
+        native_max_hz = cap_hz;
+    }
 
     if (g_count <= 0 || g_last_real_ns <= 0) {
         return (g_idle_state == 1) ? 1 : native_max_hz;
@@ -240,6 +245,17 @@ static int hook_set_policy(void* self, const void* policy_ptr) {
     memcpy(&default_mode, raw + 0x00, sizeof(default_mode));
     uint8_t allow_group = raw[0x04];
 
+    // Track Standard (60Hz cap, sfModeId=7) vs High/Auto (120Hz, sfModeId=0/1/4/5) without touching idle modes 2/3
+    if (default_mode >= 6 && default_mode <= 10) {
+        float phys_max = 0.0f;
+        memcpy(&phys_max, raw + 0x08 + 0x10, sizeof(float));
+        if (phys_max > 45.0f && phys_max <= 65.0f) {
+            __atomic_store_n(&g_user_cap_hz, 60, __ATOMIC_RELEASE);
+        }
+    } else if (default_mode == 0 || default_mode == 1 || default_mode == 4 || default_mode == 5) {
+        __atomic_store_n(&g_user_cap_hz, 120, __ATOMIC_RELEASE);
+    }
+
     // sfModeId 1..3 are isolated 1-mode 120.000008 Hz LTPO groups; sfModeId 0..5 are 120.000008 Hz modes.
     bool isolated_ltpo = (default_mode >= 1 && default_mode <= 3);
     bool locked_120    = (allow_group == 0 && default_mode >= 0 && default_mode <= 5);
@@ -292,8 +308,8 @@ static int hook_set_policy(void* self, const void* policy_ptr) {
 }
 
 static void* hook_get_or_create_buffers(
-        void* self, uint64_t fps_lo, uint64_t fps_hi,
-        uint64_t render_lo, uint64_t render_hi, bool setByHwc) {
+        void* self, uint64_t fps_lo, uint64_t /*fps_hi*/,
+        uint64_t /*render_lo*/, uint64_t /*render_hi*/, bool /*setByHwc*/) {
     int native_hz = static_cast<int>(llroundf(u64_to_float(fps_lo)));
     if (native_hz < 1 || native_hz > 240) native_hz = 120;
 
@@ -669,7 +685,7 @@ static void overlay_init() {
         pthread_detach(tid);
     }
 
-    snprintf(status, sizeof(status), "%d:v4-hw-ltpo-ready", getpid());
+    snprintf(status, sizeof(status), "%d:v6-hw-ltpo-std60-200-ready", getpid());
     __system_property_set("debug.nyako.ltpo.overlay_status", status);
     LOGI("%s", status);
 }
