@@ -222,3 +222,14 @@ Verified after a full clean flash (`fastboot flash super` + `erase userdata` + `
 | `lmkd` CPU & `cos17_memkiller` daemon overhead at `0 MB` | PSI thrash & kill storm | **`lmkd` 0.1% CPU, `cos17_memkiller=stopped` (0 polling loops)** | PASS |
 | `Settings > Developer options` warm launch (`TotalTime`) | 338–399 ms (with 5 custom tweaks) | **`297 ms`** (clean stock layout; 5 tweaks moved to `Taro's Menu`) | PASS |
 | `Settings > About device` warm launch (`TotalTime`) | 330 ms (4.49 Mbps banded green video) | **`327 ms`** (`25.46 Mbps` 16-bit debanded + dithered `bt709` MP4) | PASS |
+---
+
+## v9.0 Batch-5 Verification Telemetry (`PLZ110_17.0.1.200`, Live on Xiaomi 15 `dada`)
+
+| Benchmark / Check | Batch-4 (8-bit 1080p) | Batch-5 (3K 10-bit HEVC) | Result |
+|---|---:|---:|---|
+| `ColorOS1506.mp4` resolution / bit-depth / size | `1080x1080` `yuv420p` (`12.73 MB`) | **`2160x2160` `yuv420p10le` HEVC Main 10 `sao=0` (`2.49 MB`)** | PASS |
+| Dark-sky 3x shadow-stretch banding QA | Visible 8x8 DCT arch & rings | **0 banding, 0 macroblocks, 0 halos** | PASS |
+| `Settings > About device` warm launch (`TotalTime`) | 327 ms | **`136 ms` (new card ON) / `132 ms` (classic OFF)** | PASS |
+| Hardware decoder (`c2.qti.hevc.decoder [2160*2160]`) | H.264 8-bit | **HEVC Main 10 HW decode, 0 errors / 0 crashes** | PASS |
+| Card tap -> OTA launch (`New about info card` ON) | Pill button only | **Bouncy card tap -> `com.oplus.ota/...EntryActivity`** | PASS |
