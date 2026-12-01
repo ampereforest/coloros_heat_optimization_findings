@@ -1,14 +1,18 @@
-/* Pure-C zero-dependency OTA-aware post-unlock ART AOT compiler (cos17_dexopt_once v3 / v9.0).
+/* Pure-C zero-dependency OTA-aware dirty-flash detector & ART AOT compiler (cos17_dexopt_once v4 / v9.0).
  *
- * Rootless-ready (zero libc++_shared.so, runs under u:r:cos17_memkiller:s0, zero SELinux AVCs):
- * - Fixes v2 bug where static DEXOPT_VER="75" never re-ran after OTA/dirty-flash APK changes,
- *   leaving patched/upgraded SystemUI, Settings, KeyguardPersonalityClocks, SystemUIPlugin,
- *   MyDevices, and Battery stuck in [status=run-from-apk] and causing severe post-SystemUI restart lag.
- * - Gates on persist.sys.cos17.dexopt_ota != ro.build.version.ota (so every clean or dirty flash
- *   automatically AOT-compiles once on first unlock, and normal reboots exit in <1ms).
- * - Compiles SystemUI (+ --secondary-dex for SeedlingSdk.apk), SystemUIPlugin, Keyguard clocks/widgets,
- *   BlurService, Launcher, Settings, SmartSideBar, and SystemUI-mapped companions with -m speed, and
- *   secondary ROM apps with -m speed-profile.
+ * Zero-loop, zero-heat, zero-SELinux-AVC architecture (runs under u:r:cos17_memkiller:s0):
+ * 1) Mode "--check-ota" (invoked synchronously on post-fs-data BEFORE zygote):
+ *    - Manual trigger: persist.sys.cos17.dirty_flash_clean == "1" (from Taro's Menu > Dirty flash workaround)
+ *    - Automatic dirty-flash trigger: persist.sys.cos17.last_ota is non-empty AND != ro.build.version.ota
+ *    - On either trigger: sets transient sys.cos17.run_pkg_clean=1 (so init wipes /data/system/package_cache
+ *      via u:r:toolbox:s0 on early-boot BEFORE zygote/PMS starts), immediately clears
+ *      persist.sys.cos17.dirty_flash_clean=0, stamps persist.sys.cos17.last_ota=ro.build.version.ota,
+ *      and clears persist.sys.cos17.dexopt_ota="" so fresh AOT runs after boot.
+ *    - On clean flash (last_ota empty): stamps last_ota and exits in <1ms.
+ *    - On normal reboot: exits in <0.5ms.
+ * 2) Default mode (invoked on sys.boot_completed=1):
+ *    - Gates on persist.sys.cos17.dexopt_ota != ro.build.version.ota || dexopt_ver != "90".
+ *    - Compiles core UI/SystemUI/Settings/Launcher/MiuiCamera/PlayStore packages once after CE unlock.
  */
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -48,6 +52,7 @@ static const char* const kProfilePackages[] = {
     "com.coloros.gallery3d",
     "com.android.phone",
     "com.dada.coloros.esim",
+    "com.android.vending",
 };
 
 static void set_prop_safe(const char* key, const char* val) {
@@ -68,6 +73,32 @@ static void get_prop_safe(const char* key, char* out, size_t out_sz) {
         memcpy(out, tmp, copy);
         out[copy] = '\0';
     }
+}
+
+static int run_check_ota(void) {
+    char target_ota[96];
+    char last_ota[96];
+    char manual_req[32];
+    get_prop_safe("ro.build.version.ota", target_ota, sizeof(target_ota));
+    if (target_ota[0] == '\0') {
+        strcpy(target_ota, DEXOPT_VER);
+    }
+    get_prop_safe("persist.sys.cos17.last_ota", last_ota, sizeof(last_ota));
+    get_prop_safe("persist.sys.cos17.dirty_flash_clean", manual_req, sizeof(manual_req));
+
+    int is_manual = (strcmp(manual_req, "1") == 0);
+    int is_dirty_ota = (last_ota[0] != '\0' && strcmp(last_ota, target_ota) != 0);
+
+    if (is_manual || is_dirty_ota) {
+        set_prop_safe("sys.cos17.run_pkg_clean", "1");
+        set_prop_safe("persist.sys.cos17.dirty_flash_clean", "0");
+        set_prop_safe("persist.sys.cos17.last_ota", target_ota);
+        set_prop_safe("persist.sys.cos17.dexopt_ota", "");
+    } else if (last_ota[0] == '\0') {
+        /* Clean flash: stamp current OTA without unnecessary cache wipe */
+        set_prop_safe("persist.sys.cos17.last_ota", target_ota);
+    }
+    return 0;
 }
 
 static int compile_pkg(const char* pkg, const char* mode, int secondary_dex) {
@@ -99,7 +130,11 @@ static int compile_pkg(const char* pkg, const char* mode, int secondary_dex) {
     return -1;
 }
 
-int main(void) {
+int main(int argc, char** argv) {
+    if (argc >= 2 && strcmp(argv[1], "--check-ota") == 0) {
+        return run_check_ota();
+    }
+
     char target_ota[96];
     char cur_ota[96];
     char cur_ver[32];
@@ -133,10 +168,8 @@ int main(void) {
     for (size_t i = 0; i < n_speed; ++i) {
         int rc = compile_pkg(kSpeedPackages[i], "speed", 0);
         if (i == 0) {
-            /* Also compile SystemUI's dynamically loaded secondary DEXs (SeedlingSdk.apk) */
             (void)compile_pkg(kSpeedPackages[0], "speed", 1);
         }
-        /* Require SystemUI (0), Launcher (6), Settings (7) to succeed before stamping */
         if ((i == 0 || i == 6 || i == 7) && rc != 0) {
             critical_ok = 0;
         }

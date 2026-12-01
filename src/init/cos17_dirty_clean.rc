@@ -1,0 +1,16 @@
+# Zero-loop, zero-AVC dirty-flash package_cache cleaner (runs synchronously before zygote).
+# Triggered once on manual "Taro's Menu > Dirty flash workaround" OR automatic OTA upgrade detection.
+service cos17_ota_check /vendor/bin/cos17_dexopt_once --check-ota
+    user root
+    group root system
+    seclabel u:r:cos17_memkiller:s0
+    oneshot
+    disabled
+
+on post-fs-data
+    exec_start cos17_ota_check
+
+on early-boot && property:sys.cos17.run_pkg_clean=1
+    exec - root root -- /system/bin/rm -rf /data/system/package_cache
+    mkdir /data/system/package_cache 0700 system system
+    setprop sys.cos17.run_pkg_clean 0
