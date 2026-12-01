@@ -32,12 +32,12 @@ fi
 mkdir -p "${OUT_DIR}"
 PAGE16_FLAG="-Wl,-z,max-page-size=16384"
 
-echo "[1/6] Building cos17_thermal_once v8 (pure C, PIE, 16KB-aligned, zero libc++_shared)..."
+echo "[1/6] Building cos17_thermal_once v11 (pure C, PIE, 16KB-aligned, zero libc++_shared)..."
 "${CC}" -O2 -Wall -Wextra -Werror -fPIE -pie "${PAGE16_FLAG}" -s \
   "${SRC_ROOT}/daemons/cos17_thermal_once.c" \
   -o "${OUT_DIR}/cos17_thermal_once" -ldl
 
-echo "[2/6] Building cos17_dexopt_once v2 (pure C, PIE, 16KB-aligned)..."
+echo "[2/6] Building cos17_dexopt_once v3 (pure C, PIE, 16KB-aligned)..."
 "${CC}" -O2 -Wall -Wextra -Werror -fPIE -pie "${PAGE16_FLAG}" -s \
   "${SRC_ROOT}/daemons/cos17_dexopt_once.c" \
   -o "${OUT_DIR}/cos17_dexopt_once" -ldl
@@ -52,9 +52,9 @@ echo "[4/6] Building hdrpeakd (C++17, static libc++, PIE, 16KB-aligned)..."
   "${SRC_ROOT}/daemons/hdrpeakd.cpp" \
   -o "${OUT_DIR}/hdrpeakd" -lbinder_ndk -ldl -llog
 
-echo "[5/6] Building xmvibproxy (C++17, static libc++, PIE, 16KB-aligned)..."
-"${CXX}" -std=c++17 -O2 -Wall -Wextra -pthread -fPIE -pie "${PAGE16_FLAG}" -static-libstdc++ -s \
-  "${SRC_ROOT}/haptics/xmvibproxy_v2.cpp" \
+echo "[5/6] Building xmvibproxy v3 (C++20, static libc++, PIE, 16KB-aligned)..."
+"${CXX}" -std=c++20 -O2 -Wall -Wextra -Werror -pthread -fPIE -pie "${PAGE16_FLAG}" -static-libstdc++ -s \
+  "${SRC_ROOT}/haptics/xmvibproxy_v3.cpp" \
   -o "${OUT_DIR}/xmvibproxy" -ldl -llog
 
 echo "[6/6] Building overlay.so v4.1 (C++17, shared, BTI/PAC, 16KB-aligned, zero libc++_shared)..."

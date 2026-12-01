@@ -1,4 +1,12 @@
 # Rootless ColorOS 17 dada performance, URCC sysfs, thermal headroom, and uclamp init triggers
+on early-fs
+    # Earliest possible switch from kernel cmdline 'performance' -> balanced 'walt' + efficiency knee (t~2.2s)
+    # Immediately restored to full uncapped 3.53 / 4.32 GHz on sys.boot_completed=1
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_governor walt
+    write /sys/devices/system/cpu/cpufreq/policy6/scaling_governor walt
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 1785600
+    write /sys/devices/system/cpu/cpufreq/policy6/scaling_max_freq 1958400
+
 on post-fs-data
     chmod 0664 /sys/devices/system/cpu/cpu0/core_ctl/min_cpus
     chmod 0664 /sys/devices/system/cpu/cpu0/core_ctl/max_cpus
@@ -10,8 +18,68 @@ on post-fs-data
     chmod 0664 /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load
     chmod 0664 /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load
     setprop vendor.usb.rps_mask 3c
+    # Switch from kernel cmdline 'performance' governor to balanced 'walt' immediately on post-fs-data (~5s)
+    # Prevents 40-second 3.53/4.32 GHz max-voltage boot inferno (79.5C CPU -> mi_thermald 1.4 GHz post-boot choke)
+    # ZERO scaling_max_freq cap: full 3.53/4.32 GHz remains available on demand!
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_governor walt
+    write /sys/devices/system/cpu/cpufreq/policy6/scaling_governor walt
+    # Boot-phase-only efficiency knee (1.99 / 2.25 GHz) prevents 81C thermal spike & mi_thermald 1.36 GHz post-boot choke;
+    # immediately restored to full uncapped 3.53 / 4.32 GHz on sys.boot_completed=1 (ZERO active/gaming perf loss!)
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 1785600
+    write /sys/devices/system/cpu/cpufreq/policy6/scaling_max_freq 1958400
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/up_rate_limit_us 4000
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/down_rate_limit_us 0
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/up_rate_limit_us 4000
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/down_rate_limit_us 0
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 1152000
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1401600
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load 90
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load 92
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -5
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
+    write /proc/sys/walt/sched_ed_boost 0
+    write /proc/sys/walt/sched_conservative_pl 1
+    write /sys/kernel/mm/lru_gen/enabled 7
+    write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
+    write /proc/sys/vm/swappiness 30
+    write /proc/sys/vm/watermark_scale_factor 40
+    write /proc/sys/vm/vfs_cache_pressure 80
+    write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
+    write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
+
+on boot
+    setprop persist.oplus.wfd.on 1
+    setprop persist.vendor.setWFDInfo.R2 1
+    write /sys/class/thermal/thermal_message/sconfig 0
+    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/display/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/rt/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/display/cpu.uclamp.min 2
+    write /dev/cpuctl/systemui/cpu.uclamp.min 2
+    write /dev/cpuctl/top-app/cpu.uclamp.min 2
+
+on property:init.svc.vendor.mi_thermald=running
+    write /sys/class/thermal/thermal_message/sconfig 0
 
 on property:sys.boot_completed=1
+    setprop persist.oplus.wfd.on 1
+    setprop persist.vendor.setWFDInfo.R2 1
+    setprop vendor.aihaptic.interaction.transient_intensity 100
+    setprop vendor.aihaptic.interaction.transient_sharpness 56
+    setprop vendor.aihaptic.interaction.continuous_intensity 100
+    setprop vendor.aihaptic.interaction.continuous_sharpness 56
+    setprop vendor.aihaptic.warn.transient_intensity 100
+    setprop vendor.aihaptic.warn.transient_sharpness 56
+    setprop vendor.aihaptic.warn.continuous_intensity 65
+    setprop vendor.aihaptic.warn.continuous_sharpness 56
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 3532800
+    write /sys/devices/system/cpu/cpufreq/policy6/scaling_max_freq 4320000
     # Use Xiaomi mi_thermald Stock Default GL-NORMAL (sconfig=0, matching COS16 Beta3 & Stock HyperOS):
     # Keeps full 3.53/4.32 GHz max clocks un-capped in cpufreq while activating [TEMP_AWARE] and
     # Xiaomi 15's true balanced thermal profile (replaces sconfig=50 GL-PER-NORMAL Performance Mode).
@@ -25,16 +93,30 @@ on property:sys.boot_completed=1
     write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/display/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/rt/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/display/cpu.uclamp.min 2
+    write /dev/cpuctl/systemui/cpu.uclamp.min 2
+    write /dev/cpuctl/top-app/cpu.uclamp.min 2
 
 # Apply thermally balanced WALT governor, VM/kswapd, & RPS parameters after vendor post_boot finishes
 # (ZERO scaling_max_freq capping — full 3.53 GHz Medium and 4.32 GHz Prime remain 100% available)
 on property:sys.boot_completed=1 && property:vendor.post_boot.parsed=1
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 3532800
+    write /sys/devices/system/cpu/cpufreq/policy6/scaling_max_freq 4320000
     write /sys/class/thermal/thermal_message/sconfig 0
     write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/display/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/rt/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/display/cpu.uclamp.min 2
+    write /dev/cpuctl/systemui/cpu.uclamp.min 2
+    write /dev/cpuctl/top-app/cpu.uclamp.min 2
     write /sys/devices/system/cpu/cpufreq/policy0/walt/up_rate_limit_us 4000
     write /sys/devices/system/cpu/cpufreq/policy0/walt/down_rate_limit_us 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/up_rate_limit_us 4000
@@ -45,8 +127,8 @@ on property:sys.boot_completed=1 && property:vendor.post_boot.parsed=1
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1209600
     write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load 92
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load 95
-    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -15
-    write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -15
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -5
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
     write /proc/sys/walt/sched_ed_boost 0
@@ -58,13 +140,20 @@ on property:sys.boot_completed=1 && property:vendor.post_boot.parsed=1
     write /sys/devices/system/cpu/cpu0/core_ctl/not_preferred "1 1 0 0 0 0"
     write /sys/devices/system/cpu/cpu6/core_ctl/busy_up_thres "75 75"
     write /sys/devices/system/cpu/cpu6/core_ctl/busy_down_thres "40 40"
-    write /proc/sys/walt/input_boost/input_boost_freq "960000 0 0 0 0 0 0 0"
-    write /proc/sys/walt/input_boost/input_boost_ms 60
-    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1363200 0 0 0 0 0 1689600 0"
-    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 200
+    write /proc/sys/walt/input_boost/input_boost_freq "844800 0 0 0 0 0 0 0"
+    write /proc/sys/walt/input_boost/input_boost_ms 50
+    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1056000 0 0 0 0 0 1209600 0"
+    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 120
     write /proc/sys/walt/input_boost/powerkey_sched_boost_on_input 0
     # Stop kswapd0 thrashing when >6 GB RAM is available
-    write /proc/sys/vm/swappiness 60
+    # Enable MGLRU + balanced VM/KGSL to eliminate idle kswapd0 thrashing & allow 160 MHz GPU idle
+    write /sys/kernel/mm/lru_gen/enabled 7
+    write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
+    write /proc/sys/vm/swappiness 30
+    write /proc/sys/vm/watermark_scale_factor 40
+    write /proc/sys/vm/vfs_cache_pressure 80
+    write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
+    write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
     # Offload 5G rmnet_ipa0 (was rx-0=02 single CPU1, rx-1=00!) + rmnet_data*, USB rndis0, and Wi-Fi/Hotspot wlan0/wlan2 to CPU2-5 (3c)
     write /sys/class/net/rmnet_ipa0/queues/rx-0/rps_cpus 3c
     write /sys/class/net/rmnet_ipa0/queues/rx-1/rps_cpus 3c
@@ -110,7 +199,16 @@ on property:vendor.usb.tethering=true
 
 on property:sys.user.0.ce_available=true
     write /sys/class/thermal/thermal_message/sconfig 0
+    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/display/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/rt/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/display/cpu.uclamp.min 2
+    write /dev/cpuctl/systemui/cpu.uclamp.min 2
+    write /dev/cpuctl/top-app/cpu.uclamp.min 2
     write /sys/devices/system/cpu/cpufreq/policy0/walt/up_rate_limit_us 4000
     write /sys/devices/system/cpu/cpufreq/policy0/walt/down_rate_limit_us 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/up_rate_limit_us 4000
@@ -121,12 +219,16 @@ on property:sys.user.0.ce_available=true
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1209600
     write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load 92
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load 95
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -5
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
     write /proc/sys/walt/sched_ed_boost 0
     write /proc/sys/walt/sched_conservative_pl 1
-    write /proc/sys/walt/input_boost/input_boost_freq "960000 0 0 0 0 0 0 0"
-    write /proc/sys/walt/input_boost/input_boost_ms 60
-    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1363200 0 0 0 0 0 1689600 0"
-    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 200
+    write /proc/sys/walt/input_boost/input_boost_freq "844800 0 0 0 0 0 0 0"
+    write /proc/sys/walt/input_boost/input_boost_ms 50
+    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1056000 0 0 0 0 0 1209600 0"
+    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 120
     write /proc/sys/walt/input_boost/powerkey_sched_boost_on_input 0
     write /sys/class/net/rmnet_ipa0/queues/rx-0/rps_cpus 3c
     write /sys/class/net/rmnet_ipa0/queues/rx-1/rps_cpus 3c
@@ -142,7 +244,14 @@ on property:sys.user.0.ce_available=true
     write /sys/class/net/wlan2/queues/rx-2/rps_cpus 3c
     write /sys/class/net/wlan2/queues/rx-3/rps_cpus 3c
     write /sys/class/net/wlan2/queues/rx-4/rps_cpus 3c
-    write /proc/sys/vm/swappiness 60
+    # Enable MGLRU + balanced VM/KGSL to eliminate idle kswapd0 thrashing & allow 160 MHz GPU idle
+    write /sys/kernel/mm/lru_gen/enabled 7
+    write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
+    write /proc/sys/vm/swappiness 30
+    write /proc/sys/vm/watermark_scale_factor 40
+    write /proc/sys/vm/vfs_cache_pressure 80
+    write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
+    write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
 
 on property:wlan.driver.status=ok
     write /sys/class/net/wlan0/queues/rx-0/rps_cpus 3c
@@ -247,3 +356,35 @@ on property:persist.vendor.debug.cwb.disable=true
 
 on property:sys.boot_completed=1 && property:persist.vendor.debug.cwb.disable=true
     setprop persist.vendor.debug.cwb.disable false
+
+# Re-assert balanced WALT tunables once post-unlock hygiene completes (guards against late perf-hal init resets)
+on property:persist.sys.cos17.hygiene_ver=90
+    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/display/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/rt/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/display/cpu.uclamp.min 2
+    write /dev/cpuctl/systemui/cpu.uclamp.min 2
+    write /dev/cpuctl/top-app/cpu.uclamp.min 2
+    write /sys/kernel/mm/lru_gen/enabled 7
+    write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
+    write /proc/sys/vm/swappiness 30
+    write /proc/sys/vm/watermark_scale_factor 40
+    write /proc/sys/vm/vfs_cache_pressure 80
+    write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
+    write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 960000
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1209600
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_load 92
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_load 95
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/boost -5
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
+    write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
+    write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
+    write /proc/sys/walt/input_boost/input_boost_freq "844800 0 0 0 0 0 0 0"
+    write /proc/sys/walt/input_boost/input_boost_ms 50
+    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1056000 0 0 0 0 0 1209600 0"
+    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 120

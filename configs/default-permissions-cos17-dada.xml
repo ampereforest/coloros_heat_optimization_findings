@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CP86: SystemUI is re-signed with the Project1 key, so it is no longer
+  "persistent + platform-signed" and DefaultPermissionGrantPolicy skips it in
+  grantPermissionsToSysComponentsAndPrivApps(). Without these grants SystemUI
+  crash-loops on BLUETOOTH_CONNECT / READ_CONTACTS (-> reboot,ui_repair_abandoned).
+  WS-C: Auto-grant MiuiCamera (com.android.camera) runtime permissions natively
+  so fresh launches require zero permission popups (zero loops, zero daemons).
+-->
+<exceptions>
+    <exception package="com.android.systemui">
+        <permission name="android.permission.ACCESS_COARSE_LOCATION" fixed="true"/>
+        <permission name="android.permission.ACCESS_FINE_LOCATION" fixed="true"/>
+        <permission name="android.permission.BLUETOOTH_ADVERTISE" fixed="true"/>
+        <permission name="android.permission.BLUETOOTH_CONNECT" fixed="true"/>
+        <permission name="android.permission.BLUETOOTH_SCAN" fixed="true"/>
+        <permission name="android.permission.CAMERA" fixed="true"/>
+        <permission name="android.permission.GET_ACCOUNTS" fixed="true"/>
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="true"/>
+        <permission name="android.permission.READ_CONTACTS" fixed="true"/>
+        <permission name="android.permission.READ_EXTERNAL_STORAGE" fixed="true"/>
+        <permission name="android.permission.READ_PHONE_STATE" fixed="true"/>
+        <permission name="android.permission.RECORD_AUDIO" fixed="true"/>
+    </exception>
+    <exception package="com.android.camera">
+        <permission name="android.permission.CAMERA" fixed="false"/>
+        <permission name="android.permission.RECORD_AUDIO" fixed="false"/>
+        <permission name="android.permission.ACCESS_COARSE_LOCATION" fixed="false"/>
+        <permission name="android.permission.ACCESS_FINE_LOCATION" fixed="false"/>
+        <permission name="android.permission.READ_MEDIA_IMAGES" fixed="false"/>
+        <permission name="android.permission.READ_MEDIA_VIDEO" fixed="false"/>
+        <permission name="android.permission.READ_MEDIA_AUDIO" fixed="false"/>
+        <permission name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" fixed="false"/>
+        <permission name="android.permission.READ_EXTERNAL_STORAGE" fixed="false"/>
+        <permission name="android.permission.WRITE_EXTERNAL_STORAGE" fixed="false"/>
+        <permission name="android.permission.READ_PHONE_STATE" fixed="false"/>
+        <permission name="android.permission.BLUETOOTH_CONNECT" fixed="false"/>
+        <permission name="android.permission.BLUETOOTH_SCAN" fixed="false"/>
+        <permission name="android.permission.BLUETOOTH_ADVERTISE" fixed="false"/>
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
+        <permission name="android.permission.ACCESS_LOCAL_NETWORK" fixed="false"/>
+    </exception>
+    <exception package="com.qualcomm.wfd.service">
+        <permission name="android.permission.ACCESS_LOCAL_NETWORK" fixed="false"/>
+    </exception>
+</exceptions>

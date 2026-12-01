@@ -133,3 +133,42 @@ Verified after a full clean flash (`fastboot flash super` + `erase userdata` + `
 | **Telephony / VoLTE / 5G NR EN-DC / Dual-SIM** | Active | `imsdaemon` & `qcrilNrd` alive; Dual-SIM LTE + 5G NR EN-DC (`isNrAvailable=true, isEnDcAvailable=true, mVopsSupport=2/3`), Fast Dormancy `0x1AA708` | **PASS** |
 | **Rootless LTPO, FCM & Security Hygiene** | Native | `SELinux Enforcing`, `secilc -N NEW_PAIRS=0`, `qemu=0`, `oplusex=0`, `overlay=v4-hw-ltpo-ready` (`sf_idle=1`), `cn.google.services=ABSENT`, `4/4` GMS `deviceidle` whitelists, live `libNyako_hook_fcmsys.so` callbacks (`0` LSPosed), `Real_FATAL=0`, `Real_StrictJarManifest=0`, `0` PID restarts | **100% PASS** |
 | **Companion GKI Kernel (`wild-trsy r24`)** | `6.6.118-android15-wild-trsy` | `workqueue/power_efficient=Y`, `rcutree/enable_rcu_lazy=Y`, `rcu_nocbs=0-7`, `ABI gate: 9,317 symbols, 0 differ`, clean idle battery **`31.4 °C`** | **100% KMI-safe** |
+
+
+---
+
+## 8. `v9.0` (`PLZ110_17.0.1.200(CN01)`) ART Boot-Image, Reboot Thermal, Dual-Scenario SystemUI & Haptics v3 Telemetry
+
+### 8.1 ART Boot-Image & Dual-Scenario SystemUI Benchmarks (Live on `d90f8986`)
+
+| Metric | BEFORE (Stale Prebuilt `boot-*` / Imageless) | AFTER (`v9.0` Unified `boot.{art,oat,vdex}` + `speed` AOT) | Verdict |
+| :--- | :---: | :---: | :---: |
+| **`boot.art`/`boot.oat` Mapped (`zygote64` / `system_server` / `SystemUI`)** | `0 / 0 / 0` (`imageless running`) | **`2 / 2 / 2` (`0` `imageless` logcat hits)** | **100% Fixed** |
+| **`SystemUI` / `SystemUIPlugin` AOT Artifacts** | Unverified / JIT fallback | **`106 MB` `SystemUI` (`speed`) + `15.7 MB` `SystemUIPlugin` (`speed`)** | **Full AOT** |
+| **Scenario 1 — Full Reboot -> Immediate Unlock (`up=26.55s`) `SystemUI` `gfxinfo`** | Heavy stutter / `35–60%` jank / `300–800 ms` stalls | **`557` frames, `50th=7 ms`, `90th=34 ms`, `15.62%` cold jank** (while USB-warm `p6=1.40 GHz`) | **Responsive at `t=26s`** |
+| **Scenario 1 — Full Reboot -> Immediate Unlock `Launcher` & Cold `Settings`** | Multi-second cold stall | **`Launcher` `50th=13 ms` / `90th=34 ms`, `Settings TotalTime=1,535 ms`** | **PASS** |
+| **Scenario 2 — `kill -9 com.android.systemui` Restart -> Immediate Unlock** | Slow respawn + prolonged JIT jank | **Respawn `486 ms`; `SystemUI` `50th=10 ms` / `90th=28 ms` (`12.23%`); `Launcher` `4.22%` (`50th=6 ms` / `90th=15 ms` / `99th=28 ms`); `Settings=1,480 ms`** | **Sub-0.5s respawn, fluid UI** |
+
+### 8.2 Full Device Reboot Thermal Curve (`early-fs`/`post-fs-data` Knee -> Settling OLED OFF)
+
+> Measured plugged into USB (`89%` charge, `-281..-326 mA` charging heat floor; pre-reboot battery `40.7 °C`). From a `32–34 °C` unplugged ambient baseline, the `+0.5 °C` boot ΔT lands at `32.5–34.5 °C` (well below `<37 °C`).
+
+| Sample Point | Uptime | `boot_completed` | `cpu-0-0-0` | `gpuss-0` | `battery` | `quiet_therm` | `p0 / p6 max` | `gpuclk` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Pre-Reboot Baseline** | `938.0 s` | `1` | `44.4 °C` | `43.8 °C` | `40.7 °C` | `42.6 °C` | `2.22 / 1.40 GHz` | `160 MHz` |
+| **Earliest ADB (`BOOT_1`, Knee Active)** | `11.6 s` | `0` | `72.2 °C` | `59.6 °C` | `40.8 °C` (`+0.1`) | `45.4 °C` | **`1.78 / 1.95 GHz`** | **`160 MHz`** |
+| **`boot_completed=1` (`BOOT_4`)** | **`22.4 s`** | **`1`** | `79.1 °C` | `64.9 °C` | **`41.2 °C` (`+0.5 °C` ΔT!)** | `46.3 °C` | `1.78 / 1.40 GHz` | `160 MHz` |
+| **Post-Unlock + UI Bench (`SETTLE_+0s`)** | `47.9 s` | `1` | `76.4 °C` | `64.6 °C` | `42.2 °C` (`+1.5`) | `48.6 °C` | `1.78 / 1.40 GHz` | `160 MHz` |
+| **OLED-OFF Cooldown (`SETTLE_+30s`)** | `81.3 s` | `1` | `49.4 °C` | `48.0 °C` | `42.7 °C` | `46.4 °C` | `1.78 / 1.40 GHz` | `160 MHz` |
+| **OLED-OFF Cooldown (`SETTLE_+75s`)** | `131.7 s` | `1` | **`46.7 °C`** | **`45.7 °C`** | `42.4 °C` | `44.9 °C` | `1.78 / 1.40 GHz` | `160 MHz` |
+| **OLED-OFF Cooldown (`SETTLE_+90s`)** | `148.5 s` | `1` | `47.5 °C` | `46.9 °C` | `42.2 °C` | `44.8 °C` | `1.78 / 1.40 GHz` | `160 MHz` |
+
+### 8.3 Premium Haptics v3 (`xmvibproxy_v3.cpp`) Live Voltage Scaling (`touch_stepless_vibration_intensity`)
+
+| Slider Level (`touch_stepless_vibration_intensity`) | `ui_button` (`rtp=166`, `14 ms`) | `ui_detent` (`rtp=178`, `12 ms`) | `rc=-16 EBUSY` / AVCs |
+| :--- | :---: | :---: | :---: |
+| **Low (`300`)** | `1,140 mV` (`ok=1`) | `1,140 mV` (`ok=1`) | `0` / `0` |
+| **Mid (`1200`)** | `2,324 mV` (`ok=1`) | `1,859 mV` (`ok=1`) | `0` / `0` |
+| **High (`2400`)** | `5,022 mV` (`ok=1`) | `4,018 mV` (`ok=1`) | `0` / `0` |
+
+- Rebootless Haptics Style switching verified across all 3 stops (`0=Crisp & Rich`, `1=Smooth & Plush` `rtp=163/162/183`, `2=Tight & Snappy` `rtp=86/91/84` `8–10 ms`) with `0` `getExtension failed`, `0` `rc=-16 EBUSY`, and `0` SELinux AVCs.

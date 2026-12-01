@@ -155,3 +155,28 @@ This document catalogs every root cause identified through live thermal, CPU/GPU
 | **Putting `system_prop` / `vendor_ims_prop` / `watermark_scale_factor` in `vendor_init`** | Enforcing SELinux denies `vendor_init` from setting `persist.sys.*`, `persist.oplus.*`, `persist.vendor.ims.*`, or writing `proc_watermark_scale_factor`. | Place system/radio/IMS triggers in `/system/etc/init/hw/init.rc` or `/system_ext/etc/init/init.oplus.debug.rc` (`u:r:init:s0`) and write `WatermarkScale=20` in `init.kernel.post_boot-memory.sh` + `cos17_thermal_once`. |
 | **Re-signing OPPO/Qualcomm shared-UID platform APKs** (`OplusExSystemService`, `AudioEffectCenter`, `CneApp`) | Breaks PackageManager shared-UID / signature checks on rootless dirty flashes (`INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES`). | Fix sensor collision in `sensors.qsh.so` and audio type in `my_product/build.prop` (`dolby`), leaving shared-UID OEM APKs 100% original. |
 | **Adding `DirtySepolicy` rules** | Fails AOSP neverallow & integrity checks. | Add strictly minimal domain-scoped CIL rules validated via `secilc -N` (`NEW_PAIRS=0`). |
+
+
+---
+
+## 9. `v9.0` (`PLZ110_17.0.1.200(CN01)`) ART Boot-Image Fix, Reboot Thermal Knee, WFD Cast & Premium Haptics v3
+
+### 9.1 Stale Prebuilt `boot-framework.oat` Causing System-Wide `imageless` Execution
+- **Symptom:** After patching `BOOTCLASSPATH` JARs (`oplus-framework.jar`, `telephony-common.jar`), `zygote64`, `system_server`, and `com.android.systemui` failed boot-image checksum validation and fell back to **100% imageless execution** (`0` `boot*.art`/`boot*.oat` mapped). Unlocking immediately after reboot or restarting `SystemUI` suffered severe JIT churn, high thermal spikes, and `SystemUI` / `SystemUIPlugin` stutter.
+- **Root Cause:** `odrefresh` checks only file *existence* (`Boot images on /system OK`), not dex checksums against patched `BOOTCLASSPATH` JARs; stale prebuilt `/system/framework/{,arm,arm64}/boot-*` images remained on `/system`, preventing `odsign` from regenerating unified `boot.{art,oat,vdex}`. In addition, re-packed framework JARs lacked 4-byte `zipalign`.
+- **Fix:** Remove all 336 stale prebuilt `boot-*` images from `/system/framework/{,arm,arm64}/` so `odsign` natively compiles and signs checksum-matched `boot.{art,oat,vdex}` on first boot, 4-byte `zipalign` `services.jar` / `oplus-services.jar` / `oplus-framework.jar` / `telephony-common.jar`, and run `cos17_dexopt_once` v3 (OTA-aware `persist.sys.cos17.dexopt_ota` + `--secondary-dex`) to AOT-compile `com.android.systemui` (`106 MB` `speed`), `com.oplus.systemui.plugins` (`15.7 MB` `speed`), `com.android.launcher`, and `com.android.settings`.
+
+### 9.2 Reboot Thermal Efficiency Knee (`early-fs`/`post-fs-data` -> Uncapped `boot_completed=1`)
+- **Root Cause:** During early cold boot (`0–22 s`), unconstrained `3.53 / 4.32 GHz` bursts on 8 Oryon cores dump `~12–15 W` into the chassis before thermal daemons finish initializing, raising battery/board temperature by `+3–5 °C` before the lockscreen appears.
+- **Fix (`src/init/init.cos17_dada_perf.rc`):** Apply a temporary boot-only efficiency knee (`policy0=1.78 GHz`, `policy6=1.95 GHz`, KGSL `160 MHz` idle) during `early-fs` / `post-fs-data`, then **immediately restore uncapped `3.53 / 4.32 GHz` clocks** on `sys.boot_completed=1` (zero active performance loss). Combined with trimmed `configs/sys_deviceidle_whitelist.xml` and `cos17_thermal_once` v11 (`HYGIENE_VER=91`), cold boot reaches `boot_completed=1` at `22.4 s` with only **`+0.5 °C` battery ΔT**.
+
+### 9.3 Miracast / Oplus Cast (`HeyCast` + `WfdService`) Fixes on Android 17 (API 37)
+- **Root Causes:**
+  1. Unset `persist.oplus.wfd.on` (`-1`) pushed `HeyCast.apk` (`a3/a.smali`) onto a legacy OPPO/OnePlus model whitelist that rejected `PLZ110`/`24129PN74G`.
+  2. Unset `persist.vendor.setWFDInfo.R2` left `WifiDisplayController` reporting `WFDR2info is: 0` despite WCN7850 `WIFI_FEATURE_WFD_R2` hardware support.
+  3. On Android 17 (API 37), `com.qualcomm.wfd.service` (`targetSdk=37`) lacked runtime `android.permission.ACCESS_LOCAL_NETWORK`, causing kernel BPF local-network filtering to drop `192.168.49.x` RTSP/RTP Miracast sockets.
+- **Fix:** Set `persist.oplus.wfd.on=1` and `persist.vendor.setWFDInfo.R2=1` in `init.cos17_dada_perf.rc`; pre-grant `ACCESS_LOCAL_NETWORK` to `com.qualcomm.wfd.service` via `configs/default-permissions-cos17-dada.xml` (clean flash) and `cos17_thermal_once` v11 (`HYGIENE_VER=91`, dirty flash).
+
+### 9.4 Premium Haptics v3 (`src/haptics/xmvibproxy_v3.cpp`)
+- **Root Cause:** The prior proxy (`xmvibproxy_v2`) used a concave `powf(u, 0.85f)` voltage curve (`1.45 V -> 7.85 V` near-rail rattle) and long synthetic `500..529` sine bursts (`13–54 ms`, off-resonance `194 Hz` buzz), producing harsh, buzzy feedback compared to stock Xiaomi AAC/RichTap haptics.
+- **Fix:** Audited `/odm/bin/hw/vendor.xiaomi.hardware.vibratorfeature.service` (confirming wide `1.14–8.20 V` DAC range + zero-EBUSY `mCurrMagnitudeExtOnce` patch), added `vendor.aihaptic.*` tuning props, and rewrote `xmvibproxy_v3.cpp` to route all 3 `Settings` Haptics Style stops (`0=Crisp & Rich`, `1=Smooth & Plush`, `2=Tight & Snappy`) directly onto Xiaomi's factory-calibrated `/odm/firmware/*_P_RTP.bin` hardware waveforms with a smooth perceptual convex curve `powf(u, 1.35f)` (`1,180..5,580 mV`, zero chassis rattle at 100% High) and an 8 ms Gboard typing debounce.

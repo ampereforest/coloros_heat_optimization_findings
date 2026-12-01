@@ -11,9 +11,9 @@ Reproducible root-cause analysis, verified unified `.patch` files, zero-polling 
 | Attribute | Value |
 | :--- | :--- |
 | **Target Device** | Xiaomi 15 (`dada`, Qualcomm SM8750 / `sun`, 12 GB RAM, BOLED 1–120 Hz LTPO) |
-| **Ported OS Base** | **ColorOS 17 V6 CN — `PLZ110_17.0.0.107(CN01)`** (base ROM `Xiaomi15_ColorOS17_V6.zip` by TUSB_5834@Coolapk, Android 17 / API 37) |
+| **Ported OS Base** | **ColorOS 17 V6 CN — `PLZ110_17.0.1.200(CN01)`** (upgraded from `PLZ110_17.0.0.107(CN01)`, Android 17 / API 37) |
 | **Vendor / ODM Hardware Base** | Xiaomi 15 Stock HyperOS `OS4.0.0.11.XOCMIXM` (`vendor` / `odm` HALs & firmware) |
-| **Optimization Build Milestone** | **`v7.3.1`** (100% rootless-baked `super.img`, verified live in pure non-root `uid=2000` `SELinux Enforcing` with zero `service.sh` / zero Magisk / zero KernelSU / zero LSPosed dependency) |
+| **Optimization Build Milestone** | **`v9.0`** (`PLZ110_17.0.1.200(CN01)` base upgrade + ART boot-image fix + boot-efficiency knee + WFD Cast fix + Premium Haptics v3; builds on rootless `v7.3.1` foundation) |
 | **Companion GKI Kernel** | **`6.6.118-android15-wild-trsy` (`r24`)** ([`ampereforest/GKI_KernelSU_SUSFS`](https://github.com/ampereforest/GKI_KernelSU_SUSFS/releases/tag/r24)) |
 
 > **Important for Porters:** Every unified `.patch` file under [`patches/`](patches/) is generated directly against the exact base V6 `super.img` partitions and verified via `patch --dry-run` + output hash verification against our final `v7.3.1` build. Every ELF patcher under [`scripts/`](scripts/) verifies ELF headers and exact original instruction words before modifying a single byte.
@@ -31,6 +31,15 @@ Every optimization in this repository obeys five strict engineering rules:
 5. **Strict Enforcing SELinux Hygiene:** Zero DirtySepolicy rules, zero `*qemu*` properties, zero `execmem` (`libnyako_core.so` 256 KiB file-backed COW pool), `0` new SELinux AVCs at boot/runtime, 16 KiB ELF `PT_LOAD` alignment across all compiled binaries/libraries, and `secilc -N` **`NEW_PAIRS=0`**.
 
 ---
+
+
+### `v9.0` (`PLZ110_17.0.1.200(CN01)`) Highlights
+- **ART Boot-Image (`boot-framework.oat` `imageless`) Fix:** Stripped 336 stale prebuilt `boot-*` images from `/system/framework/{,arm,arm64}/` + 4-byte `zipalign`ed patched framework JARs so `odsign` generates unified `boot.{art,oat,vdex}` (`0` `imageless` errors, `106 MB` `SystemUI` + `15.7 MB` `SystemUIPlugin` `speed` AOT).
+- **Boot-Efficiency Knee (`init.cos17_dada_perf.rc`):** Temporary `1.78 / 1.95 GHz` boot knee (`early-fs` / `post-fs-data`) uncapped to full `3.53 / 4.32 GHz` at `boot_completed=1` (`22.4 s` boot, **`+0.5 °C` battery ΔT**).
+- **WFD / Oplus Cast Fix (`Android 17`):** `persist.oplus.wfd.on=1`, `persist.vendor.setWFDInfo.R2=1`, and `com.qualcomm.wfd.service` `ACCESS_LOCAL_NETWORK` pre-grant (`configs/default-permissions-cos17-dada.xml` + `cos17_thermal_once` v11 `HYGIENE_VER=91`).
+- **Premium Haptics v3 (`src/haptics/xmvibproxy_v3.cpp`):** Native Xiaomi factory `/odm/firmware/*_P_RTP.bin` waveforms across all 3 `Settings` Haptics Styles with smooth convex `powf(u, 1.35f)` scaling (`1,140 -> 5,022 mV`, `0` `rc=-16 EBUSY`).
+
+See [`docs/ROOT-CAUSES.md`](docs/ROOT-CAUSES.md#9-v90-plz110_1701200cn01-art-boot-image-fix-reboot-thermal-knee-wfd-cast--premium-haptics-v3) and [`docs/BENCHMARKS-AND-TELEMETRY.md`](docs/BENCHMARKS-AND-TELEMETRY.md#8-v90-plz110_1701200cn01-art-boot-image-reboot-thermal-dual-scenario-systemui--haptics-v3-telemetry) for full root-cause analysis and telemetry tables.
 
 ## Key Benchmark Summary (`BEFORE` vs. `AFTER` on Bare Device, Zero External Fan)
 

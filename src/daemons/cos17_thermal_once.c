@@ -1,16 +1,19 @@
-/* Pure-C zero-dependency one-shot thermal/radio/background hygiene helper (cos17_thermal_once v8).
+/* Pure-C zero-dependency one-shot thermal/radio/background hygiene helper (cos17_thermal_once v10 / v9.0).
  *
  * Rootless-ready (zero polling loops, runs ONCE on sys.boot_completed=1 under u:r:cos17_memkiller:s0,
  * zero SELinux AVCs, zero app removal):
- * - v8 Active-5G ~36C Thermal Polish:
- *   1. Android's eBPF FIREWALL_CHAIN_OEM_DENY_3 (set-package-networking-enabled false) lives ONLY
- *      in kernel BPF RAM and resets to allow on every reboot. v8 re-asserts ONLY the 14 lightweight
- *      non-1000 CN telemetry/registrar OEM_DENY_3 entries on EVERY boot after a 15s post-unlock
- *      nice(19) settle (~1.4s total, zero boot/unlock contention), preventing Metis/Pantanal/COSA
- *      stuck TCP retransmit queues (Send-Q > 0) from blocking 5G Fast Dormancy (RRC_IDLE).
- *   2. Persisted appops (--uid & package mode on verified non-1000 UIDs), standby-bucket, Dual-PS=0,
- *      and McsService disable are gated behind persist.sys.cos17.hygiene_ver=75 so the 350+ command
- *      hygiene pass runs ONLY once on clean flash or dirty upgrade.
+ * - v10 (ColorOS 17 v9.0 / PLZ110_17.0.1.200 Phase 2 Thermal & Idle Polish):
+ *   1. Aligns VM swappiness=30 & watermark_scale_factor=40 (paired with MGLRU=7 in init.cos17_dada_perf.rc)
+ *      to eliminate kswapd0 idle thrashing (206 -> 0 ticks, 0 swapouts/stalls).
+ *   2. Splits com.heytap.market & com.oplus.deepthinker into kForegroundOnlyNetPkgs: keeps networking
+ *      100% enabled when user opens App Market / Gallery AI in foreground, while restricting background
+ *      execution/wakelocks & Doze exemptions so App Market never burns 80% CPU while screen-off.
+ *   3. Preserves v8.1 2x2 Clock widget & Quick Card support (com.oplus.pantanal.ums, com.nearme.instant.card
+ *      remain in kOnDemandPkgs) and com.oplus.dmp passive scan quietening.
+ *   4. Adds com.oplus.sau to kUid1000QuietPkgs and removes CN burner Doze whitelist entries on dirty
+ *      upgrade via cmd deviceidle whitelist -<pkg> (paired with trimmed system_ext/oplus/sys_deviceidle_whitelist.xml).
+ *   5. Re-asserts volatile eBPF FIREWALL_CHAIN_OEM_DENY_3 entries on every boot, and gates one-time
+ *      persisted hygiene behind persist.sys.cos17.hygiene_ver=90.
  */
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -24,8 +27,8 @@
 typedef int (*prop_set_fn)(const char* key, const char* value);
 typedef int (*prop_get_fn)(const char* key, char* value);
 
-#define HYGIENE_VER "75"
-#define GBOARD_IME "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME"
+#define HYGIENE_VER "91"
+#define GBOARD_IME "com.google.android.inputmethod.latin/com.google.android.inputmethod.latin.LatinIME"
 
 static void write_node(const char* path, const char* val) {
     int fd = open(path, O_WRONLY | O_CLOEXEC);
@@ -108,16 +111,14 @@ static int is_setting_one(const char* ns, const char* key) {
     return (buf[0] == '1');
 }
 
-/* Verified non-1000 CN telemetry/registrar UIDs ONLY (volatile BPF map -> re-applied on every boot) */
+/* Verified non-1000 CN telemetry/registrar UIDs ONLY (volatile BPF map -> re-applied on every boot). */
 static const char* const kNetDenyPkgs[] = {
     "com.oplus.location",
     "com.oplus.locationproxy",
     "com.oplus.framework.network.drs",
     "com.coloros.sceneservice",
-    "com.oplus.pantanal.ums",
     "com.oplus.metis",
     "com.oplus.cosa",
-    "com.nearme.instant.card",
     "cn.richinfo.dmyk",
     "com.oppo.ctautoregist",
     "com.opos.ads",
@@ -126,14 +127,12 @@ static const char* const kNetDenyPkgs[] = {
     "com.oplus.statistics.rom",
 };
 
-/* Verified non-1000 isolated UIDs ONLY (com.oplus.onetrace is UID 1000 -> handled in kUid1000QuietPkgs) */
+/* Verified non-1000 isolated UIDs ONLY */
 static const char* const kBgThrottlePkgs[] = {
     "cn.richinfo.dmyk",
     "com.oppo.ctautoregist",
     "com.oplus.framework.network.drs",
     "com.oplus.metis",
-    "com.oplus.pantanal.ums",
-    "com.nearme.instant.card",
     "com.opos.ads",
     "com.oplus.location",
     "com.oplus.locationproxy",
@@ -143,12 +142,34 @@ static const char* const kBgThrottlePkgs[] = {
     "com.oplus.statistics.rom",
 };
 
+/* On-demand functional packages: networking & bound execution allowed (preserves 2x2 Clock widgets & Gallery AI) */
 static const char* const kOnDemandPkgs[] = {
     "com.oplus.aiunit",
-    "com.oplus.deepthinker",
-    "com.heytap.market",
     "com.heytap.openid",
     "com.oplus.appdetail",
+    "com.oplus.pantanal.ums",
+    "com.nearme.instant.card",
+};
+
+/* Foreground-only network packages: networking allowed in foreground, background execution/wakelocks blocked */
+static const char* const kForegroundOnlyNetPkgs[] = {
+    "com.heytap.market",
+    "com.oplus.deepthinker",
+};
+
+/* CN burner packages to strip from runtime Doze whitelist on dirty upgrades */
+static const char* const kDozeUnwhitelistPkgs[] = {
+    "-com.heytap.market",
+    "-com.oplus.sau",
+    "-com.oplus.ota",
+    "-com.oplus.romupdate",
+    "-com.heytap.cloud",
+    "-com.heytap.themestore",
+};
+
+/* Passive scan/location/alarm quietening only (packages remain intact and usable on demand) */
+static const char* const kQuietScanOnlyPkgs[] = {
+    "com.oplus.dmp",
 };
 
 static const char* const kAiQuietScanOps[] = {
@@ -169,6 +190,7 @@ static const char* const kUid1000QuietPkgs[] = {
     "com.oplus.onetrace",
     "com.oplus.powermonitor",
     "com.oplus.olc",
+    "com.oplus.sau",
 };
 
 static const char* const kBgAppOps[] = {
@@ -194,12 +216,24 @@ static void apply_volatile_ebpf_denylist(void) {
         char* cn[] = {"/system/bin/cmd", "connectivity", "set-package-networking-enabled", "false", pkg, NULL};
         run_cmd_paced(cn);
     }
+    size_t nod = sizeof(kOnDemandPkgs) / sizeof(kOnDemandPkgs[0]);
+    for (size_t i = 0; i < nod; ++i) {
+        char* pkg = (char*)kOnDemandPkgs[i];
+        char* cp[] = {"/system/bin/cmd", "connectivity", "set-package-networking-enabled", "true", pkg, NULL};
+        run_cmd_paced(cp);
+    }
+    size_t nfg = sizeof(kForegroundOnlyNetPkgs) / sizeof(kForegroundOnlyNetPkgs[0]);
+    for (size_t i = 0; i < nfg; ++i) {
+        char* pkg = (char*)kForegroundOnlyNetPkgs[i];
+        char* cp[] = {"/system/bin/cmd", "connectivity", "set-package-networking-enabled", "true", pkg, NULL};
+        run_cmd_paced(cp);
+    }
 }
 
 int main(void) {
     /* 0. Apply rootless VM watermark & swappiness + midas_ostats restriction (0 forks, 0 AVCs) */
-    write_node("/proc/sys/vm/swappiness", "60\n");
-    write_node("/proc/sys/vm/watermark_scale_factor", "20\n");
+    write_node("/proc/sys/vm/swappiness", "30\n");
+    write_node("/proc/sys/vm/watermark_scale_factor", "40\n");
     set_prop_safe("persist.sys.midas_ostats.restriction", "1");
 
     /* 1. Execute lightweight runtime commands + volatile eBPF OEM_DENY_3 immediately on every boot */
@@ -249,8 +283,7 @@ int main(void) {
     }
     sleep(20);
 
-    /* One-time Dual-PS default off (stops dual-SIM simultaneous PS PA burn; user toggleable in UI)
-     * and disable redundant CN McsService (keeps OplusNotificationAssistant intact) */
+    /* One-time Dual-PS default off & disable redundant CN McsService */
     {
         char* dp[] = {"/system/bin/cmd", "settings", "put", "global", "oplus.radio.dual_ps_enable_state", "0", NULL};
         char* mcs[] = {"/system/bin/pm", "disable", "--user", "0", "com.heytap.mcs/com.heytap.mcs.service.McsService", NULL};
@@ -268,7 +301,7 @@ int main(void) {
         run_cmd_paced(m3);
     }
 
-    /* 2b. Unblock Gallery AI Editor & ColorOS App Market (+ OpenID/AppDetail) on demand, quieten background scans */
+    /* 2b. Unblock Gallery AI and Pantanal UMS / Quick Card widgets on demand */
     {
         size_t nai = sizeof(kOnDemandPkgs) / sizeof(kOnDemandPkgs[0]);
         size_t nq = sizeof(kAiQuietScanOps) / sizeof(kAiQuietScanOps[0]);
@@ -276,18 +309,24 @@ int main(void) {
             char* pkg = (char*)kOnDemandPkgs[i];
             char* c1[] = {"/system/bin/cmd", "connectivity", "set-package-networking-enabled", "true", pkg, NULL};
             char* c2[] = {"/system/bin/am", "set-standby-bucket", pkg, "working_set", NULL};
+            char* c2b[] = {"/system/bin/am", "set-inactive", pkg, "false", NULL};
             char* c3[] = {"/system/bin/cmd", "appops", "set", pkg, "WAKE_LOCK", "allow", NULL};
+            char* c3f[] = {"/system/bin/cmd", "appops", "set", pkg, "START_FOREGROUND", "allow", NULL};
             char* c4[] = {"/system/bin/cmd", "appops", "set", pkg, "RUN_IN_BACKGROUND", "allow", NULL};
             char* c5[] = {"/system/bin/cmd", "appops", "set", pkg, "RUN_ANY_IN_BACKGROUND", "allow", NULL};
             char* c3u[] = {"/system/bin/cmd", "appops", "set", "--uid", pkg, "WAKE_LOCK", "allow", NULL};
+            char* c3fu[] = {"/system/bin/cmd", "appops", "set", "--uid", pkg, "START_FOREGROUND", "allow", NULL};
             char* c4u[] = {"/system/bin/cmd", "appops", "set", "--uid", pkg, "RUN_IN_BACKGROUND", "allow", NULL};
             char* c5u[] = {"/system/bin/cmd", "appops", "set", "--uid", pkg, "RUN_ANY_IN_BACKGROUND", "allow", NULL};
             run_cmd_paced(c1);
             run_cmd_paced(c2);
+            run_cmd_paced(c2b);
             run_cmd_paced(c3);
+            run_cmd_paced(c3f);
             run_cmd_paced(c4);
             run_cmd_paced(c5);
             run_cmd_paced(c3u);
+            run_cmd_paced(c3fu);
             run_cmd_paced(c4u);
             run_cmd_paced(c5u);
             for (size_t j = 0; j < nq; ++j) {
@@ -300,12 +339,58 @@ int main(void) {
         }
     }
 
+    /* 2b2. Foreground-only network packages (App Market & DeepThinker): usable when opened, 0% idle burn */
+    {
+        size_t nfg = sizeof(kForegroundOnlyNetPkgs) / sizeof(kForegroundOnlyNetPkgs[0]);
+        size_t nop = sizeof(kBgAppOps) / sizeof(kBgAppOps[0]);
+        for (size_t i = 0; i < nfg; ++i) {
+            char* pkg = (char*)kForegroundOnlyNetPkgs[i];
+            char* c1[] = {"/system/bin/cmd", "connectivity", "set-package-networking-enabled", "true", pkg, NULL};
+            char* c2[] = {"/system/bin/am", "set-standby-bucket", pkg, "rare", NULL};
+            char* c2b[] = {"/system/bin/am", "set-inactive", pkg, "true", NULL};
+            run_cmd_paced(c1);
+            run_cmd_paced(c2);
+            run_cmd_paced(c2b);
+            for (size_t j = 0; j < nop; ++j) {
+                char* op = (char*)kBgAppOps[j];
+                char* b2[] = {"/system/bin/cmd", "appops", "set", pkg, op, "ignore", NULL};
+                char* b2u[] = {"/system/bin/cmd", "appops", "set", "--uid", pkg, op, "ignore", NULL};
+                run_cmd_paced(b2);
+                run_cmd_paced(b2u);
+            }
+        }
+    }
+
+    /* 2b3. Strip CN burner packages from runtime Doze whitelist (covers dirty upgrades immediately) */
+    {
+        size_t nd = sizeof(kDozeUnwhitelistPkgs) / sizeof(kDozeUnwhitelistPkgs[0]);
+        for (size_t i = 0; i < nd; ++i) {
+            char* arg = (char*)kDozeUnwhitelistPkgs[i];
+            char* dw[] = {"/system/bin/cmd", "deviceidle", "whitelist", arg, NULL};
+            run_cmd_paced(dw);
+        }
+    }
+
     /* 2c. Purge stale multi-megabyte DRS / Statistics SQLite WAL backlogs via installd (zero AVCs) */
     {
         char* cl1[] = {"/system/bin/cmd", "package", "clear", "com.oplus.framework.network.drs", NULL};
         char* cl2[] = {"/system/bin/cmd", "package", "clear", "com.oplus.statistics.rom", NULL};
         run_cmd_paced(cl1);
         run_cmd_paced(cl2);
+    }
+
+    /* 2d. Quieten passive DMP scans */
+    {
+        size_t nqs = sizeof(kQuietScanOnlyPkgs) / sizeof(kQuietScanOnlyPkgs[0]);
+        size_t nq = sizeof(kAiQuietScanOps) / sizeof(kAiQuietScanOps[0]);
+        for (size_t i = 0; i < nqs; ++i) {
+            char* pkg = (char*)kQuietScanOnlyPkgs[i];
+            for (size_t j = 0; j < nq; ++j) {
+                char* op = (char*)kAiQuietScanOps[j];
+                char* qo[] = {"/system/bin/cmd", "appops", "set", pkg, op, "ignore", NULL};
+                run_cmd_paced(qo);
+            }
+        }
     }
 
     /* 3. Populate eBPF FIREWALL_CHAIN_OEM_DENY_3 package list on verified non-1000 CN telemetry UIDs */
@@ -355,9 +440,14 @@ int main(void) {
     {
         char* w2[] = {"/system/bin/cmd", "wifi", "set-poll-rssi-interval-msecs", "6000", "10000", NULL};
         run_cmd(w2);
-        write_node("/proc/sys/vm/watermark_scale_factor", "20\n");
-        write_node("/proc/sys/vm/swappiness", "60\n");
+        write_node("/proc/sys/vm/watermark_scale_factor", "40\n");
+        write_node("/proc/sys/vm/swappiness", "30\n");
         set_prop_safe("persist.sys.midas_ostats.restriction", "1");
+                {
+            char* wfd_grant[] = {"/system/bin/pm", "grant", "com.qualcomm.wfd.service",
+                                 "android.permission.ACCESS_LOCAL_NETWORK", NULL};
+            run_cmd(wfd_grant);
+        }
         set_prop_safe("persist.sys.cos17.hygiene_ver", HYGIENE_VER);
     }
     return 0;

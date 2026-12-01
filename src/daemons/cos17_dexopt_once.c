@@ -1,14 +1,14 @@
-/* Pure-C zero-dependency post-unlock ART speed-profile compiler (cos17_dexopt_once v2).
+/* Pure-C zero-dependency OTA-aware post-unlock ART AOT compiler (cos17_dexopt_once v3 / v9.0).
  *
  * Rootless-ready (zero libc++_shared.so, runs under u:r:cos17_memkiller:s0, zero SELinux AVCs):
- * - Fixes v1 bug where /data/system/.cos17_dexopt_done failed with -EACCES under cos17_memkiller
- *   and pre-unlock execution missed FBE-encrypted /data/misc/profiles/cur/0/<pkg> profiles, leaving
- *   patched deodexed SystemUI.apk & Settings.apk stuck in [status=run-from-apk].
- * - Waits for Direct Boot unlock (sys.user.0.ce_available=true) + 25s nice(19) settle, binds
- *   all 3 stdio FDs (0, 1, 2) to /dev/null owned by cos17_memkiller (0 Binder FD AVCs), compiles
- *   SystemUI & SmartSideBar with -m speed and 8 core ROM packages with -m speed-profile, and gates
- *   via persist.sys.cos17.dexopt_ver=75 ONLY after critical packages return exit code 0 (covering
- *   both clean flashes and dirty upgrades from v7.1/v7.2 with zero repeat overhead on normal boots).
+ * - Fixes v2 bug where static DEXOPT_VER="75" never re-ran after OTA/dirty-flash APK changes,
+ *   leaving patched/upgraded SystemUI, Settings, KeyguardPersonalityClocks, SystemUIPlugin,
+ *   MyDevices, and Battery stuck in [status=run-from-apk] and causing severe post-SystemUI restart lag.
+ * - Gates on persist.sys.cos17.dexopt_ota != ro.build.version.ota (so every clean or dirty flash
+ *   automatically AOT-compiles once on first unlock, and normal reboots exit in <1ms).
+ * - Compiles SystemUI (+ --secondary-dex for SeedlingSdk.apk), SystemUIPlugin, Keyguard clocks/widgets,
+ *   BlurService, Launcher, Settings, SmartSideBar, and SystemUI-mapped companions with -m speed, and
+ *   secondary ROM apps with -m speed-profile.
  */
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -22,18 +22,31 @@
 typedef int (*prop_set_fn)(const char* key, const char* value);
 typedef int (*prop_get_fn)(const char* key, char* value);
 
-#define DEXOPT_VER "75"
+#define DEXOPT_VER "90"
 
-static const char* const kTargetPackages[] = {
+static const char* const kSpeedPackages[] = {
     "com.android.systemui",
-    "com.coloros.smartsidebar",
-    "com.android.settings",
+    "com.oplus.systemui.plugins",
+    "com.oplus.keyguard.personality.clocks",
+    "com.oplus.keyguard.clock.base",
+    "com.oplus.keyguard.style.widgets",
+    "com.oplus.blur",
     "com.android.launcher",
+    "com.android.settings",
+    "com.coloros.smartsidebar",
+    "com.heytap.mydevices",
+    "com.oplus.battery",
+    "com.oplus.devicehub",
+    "com.oplus.wirelesssettings",
+    "com.android.providers.settings",
+};
+
+static const char* const kProfilePackages[] = {
     "com.oplus.uxdesign",
     "com.oplus.wallpapers",
     "com.android.camera",
     "com.coloros.gallery3d",
-    "com.oplus.wirelesssettings",
+    "com.android.phone",
     "com.dada.coloros.esim",
 };
 
@@ -57,7 +70,7 @@ static void get_prop_safe(const char* key, char* out, size_t out_sz) {
     }
 }
 
-static int compile_pkg(const char* pkg, const char* mode) {
+static int compile_pkg(const char* pkg, const char* mode, int secondary_dex) {
     pid_t pid = fork();
     if (pid == 0) {
         (void)setpriority(PRIO_PROCESS, 0, 19);
@@ -68,8 +81,13 @@ static int compile_pkg(const char* pkg, const char* mode) {
             dup2(devnull, STDERR_FILENO);
             if (devnull > 2) close(devnull);
         }
-        execl("/system/bin/cmd", "cmd", "package", "compile",
-              "-m", mode, "-f", pkg, (char*)NULL);
+        if (secondary_dex) {
+            execl("/system/bin/cmd", "cmd", "package", "compile",
+                  "-m", mode, "--secondary-dex", "-f", pkg, (char*)NULL);
+        } else {
+            execl("/system/bin/cmd", "cmd", "package", "compile",
+                  "-m", mode, "-f", pkg, (char*)NULL);
+        }
         _exit(127);
     }
     if (pid > 0) {
@@ -82,9 +100,16 @@ static int compile_pkg(const char* pkg, const char* mode) {
 }
 
 int main(void) {
+    char target_ota[96];
+    char cur_ota[96];
     char cur_ver[32];
+    get_prop_safe("ro.build.version.ota", target_ota, sizeof(target_ota));
+    if (target_ota[0] == '\0') {
+        strcpy(target_ota, DEXOPT_VER);
+    }
+    get_prop_safe("persist.sys.cos17.dexopt_ota", cur_ota, sizeof(cur_ota));
     get_prop_safe("persist.sys.cos17.dexopt_ver", cur_ver, sizeof(cur_ver));
-    if (strcmp(cur_ver, DEXOPT_VER) == 0) {
+    if (strcmp(cur_ota, target_ota) == 0 && strcmp(cur_ver, DEXOPT_VER) == 0) {
         return 0;
     }
 
@@ -104,18 +129,26 @@ int main(void) {
     sleep(25);
 
     int critical_ok = 1;
-    size_t count = sizeof(kTargetPackages) / sizeof(kTargetPackages[0]);
-    for (size_t i = 0; i < count; ++i) {
-        /* Patched SystemUI.apk & SmartSideBar.apk use full -m speed (~12s total) so QS,
-         * NotificationShade, Blur & Smart Sidebar 'All' drawer are 100% AOT-compiled; others speed-profile */
-        const char* mode = (i < 2) ? "speed" : "speed-profile";
-        int rc = compile_pkg(kTargetPackages[i], mode);
-        if (i < 3 && rc != 0) {
+    size_t n_speed = sizeof(kSpeedPackages) / sizeof(kSpeedPackages[0]);
+    for (size_t i = 0; i < n_speed; ++i) {
+        int rc = compile_pkg(kSpeedPackages[i], "speed", 0);
+        if (i == 0) {
+            /* Also compile SystemUI's dynamically loaded secondary DEXs (SeedlingSdk.apk) */
+            (void)compile_pkg(kSpeedPackages[0], "speed", 1);
+        }
+        /* Require SystemUI (0), Launcher (6), Settings (7) to succeed before stamping */
+        if ((i == 0 || i == 6 || i == 7) && rc != 0) {
             critical_ok = 0;
         }
     }
 
+    size_t n_prof = sizeof(kProfilePackages) / sizeof(kProfilePackages[0]);
+    for (size_t i = 0; i < n_prof; ++i) {
+        (void)compile_pkg(kProfilePackages[i], "speed-profile", 0);
+    }
+
     if (critical_ok) {
+        set_prop_safe("persist.sys.cos17.dexopt_ota", target_ota);
         set_prop_safe("persist.sys.cos17.dexopt_ver", DEXOPT_VER);
     }
     return 0;
