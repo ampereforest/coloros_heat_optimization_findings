@@ -211,3 +211,18 @@ This document catalogs every root cause identified through live thermal, CPU/GPU
   2. `DevelopmentSettingsDashboardFragment.onStart()` unconditionally invoked `enableDeveloperOptions()` -> redundant `Settings.Global` write/broadcast, duplicate `OverlayCategoryPreferenceController.updateState()` (`IOverlayManager` IPC), and redundant `addAllCategory()` re-attach.
   3. `OplusDevelopmentSettingsDashboardFragment.refreshDashboardTiles()` (`8.47 ms` IPC) and `DashboardFragment.updatePreferenceStates()` (`19 ms` across 130+ controllers) ran synchronously before frame 1.
 - **Fix:** Lazy background init in `MemoryUsagePreferenceController.lambda$updateState$0()`, skip duplicate `OverlayCategoryPreferenceController` IPC & redundant `Settings.Global` write / `addAllCategory()` re-attach, and defer `refreshDashboardTiles()` + `updatePreferenceStates()` via `ThreadUtils.postOnMainThread()` while keeping all custom top-of-screen toggles synced immediately.
+---
+
+## Batch-4 Root Cause: Why ColorOS 17 `lmkd` Still Killed Processes at `0 MB` (`Disable memory killer` ON)
+
+Live stress-testing with `com.dada.memfill` (`xorshift64` incompressible native allocator) on `PLZ110_17.0.1.200` showed that setting `persist.device_config.lmkd_native.lowmem_min_oom_score=1001`, `pressure_after_kill_min_score=1001`, `psi_*_stall_ms=60000`, `filecache_min_kb=0`, and `sys.lmk.minfree_levels=0:0,...` still allowed ColorOS `/system/bin/lmkd` to perform 16+ kills (`file cache & free is low`, `device is not responding`, and `min watermark is breached even after kill`).
+
+Disassembly of `/system/bin/lmkd` (`17.0.1.200`) identified three ColorOS-specific mechanisms:
+1. **`ro.lmk.psi_complete_stall_ms_dup` overwrite (`0x10168..0x10174`):** On every `lmkd --reinit`, ColorOS reads `ro.lmk.psi_complete_stall_ms_dup` and unconditionally overwrites `[0x2911c]` (`psi_complete_stall_ms`), defeating `persist.device_config.lmkd_native.psi_complete_stall_ms=60000`.
+2. **Write-only `sys.lmk.minfree_levels` (`0x16818..0x1682c`):** `lmkd` writes `sys.lmk.minfree_levels` when `ActivityManagerService` sends `LMK_TARGET` over `/dev/socket/lmkd`, and never reads it back; Oplus's `file cache & free is low` helper (`fn_195c0`) uses the in-memory `lowmem_minfree[]` array.
+3. **Hardcoded `min_score` overrides (`0x18084`, `0x182ac`, `0x18300`, `0x1834c`, `0x18494`):** Multiple PSI/reclaim branches hardcode `min_score = 0 / 100 / 200 / 201`, bypassing `lowmem_min_oom_score` (`[0x29164]`).
+
+### Zero-Polling, Zero-Syscall Fix
+- Preserved `paciasp` at function entries (`mp_event_psi` `0x16e7c`, `kill_one_process` `0xd738`, `mp_event_common` `0x18dc8`) for full ARMv8.3 PAC/BTI compliance and branched the second instruction (`stp x29, x30, ...`) into three 8-9 instruction trampolines placed in the existing `LOAD[3]` trailing zero-padding (`0x1de60..0x1dec4`).
+- Each trampoline checks `ldr w9, [0x29164]; cmp w9, #1000; b.le normal_path` directly in RAM (~1 ns, zero syscalls, zero polling loops, zero SELinux policy changes).
+- When `Disable memory killer` is OFF or `floor_mb > 0`, `lowmem_min_oom_score <= 1000`, so `lmkd` executes 100% unmodified stock logic. When ON at `0 MB`, `cos17_memkiller_ctl` (pure one-shot C binary) sets `lowmem_min_oom_score=1001`, triggering `lmkd.rc`'s native `--reinit` and cleanly short-circuiting all kill paths while keeping `/dev/socket/lmkd` responsive to `ActivityManagerService`.

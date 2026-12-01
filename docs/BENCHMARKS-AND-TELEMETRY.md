@@ -211,3 +211,14 @@ Verified after a full clean flash (`fastboot flash super` + `erase userdata` + `
 | **LTPO Idle Step-Down (`overlay.so` v6 -> v6.1)** | `Standard` `60 -> 10 -> 1 Hz` settle time | `~1,525 ms` (`350/1000 ms`) | **`~1,206 ms`** (`240/680 ms`, ~320 ms faster, 0 CPU polling) |
 | **`Developer options` Warm Launch** | `ActivityTaskManager` `TotalTime` | `516–555 ms` (`447–516 ms` AOT) | **`338–399 ms`** AOT (`-31% to -35%`, 0 crashes, 5/5 custom toggles verified) |
 | **3rd-Party Camera / QR Scanners** | Camera1 (Nekogram) & Camera2 dual-stream (`PRIVATE`+`YUV_420_888`) | — | **30.4 fps** live preview (`skip preview: 0`) & **26/26 frames** (`fail=0`) |
+---
+
+## v9.0 Batch-4 Verification Telemetry (`PLZ110_17.0.1.200`, Live on Xiaomi 15 `dada`)
+
+| Benchmark / Check | Before Batch-4 | After Batch-4 | Result |
+|---|---:|---:|---|
+| `com.dada.memfill` stress test @ `0 MB` (`lmkd` kills) | 16+ kills (`com.dada.memfill` + `Settings` killed) | **`0` kills** (`6,638 MB` Native Heap / `MemFree=4 MB`, 40+s hold) | PASS |
+| `com.dada.memfill` crashes / ANRs / `system_server` restart | Killed at 7.1 GB | **0 crashes, 0 ANRs, `system_server` PID unchanged** | PASS |
+| `lmkd` CPU & `cos17_memkiller` daemon overhead at `0 MB` | PSI thrash & kill storm | **`lmkd` 0.1% CPU, `cos17_memkiller=stopped` (0 polling loops)** | PASS |
+| `Settings > Developer options` warm launch (`TotalTime`) | 338–399 ms (with 5 custom tweaks) | **`297 ms`** (clean stock layout; 5 tweaks moved to `Taro's Menu`) | PASS |
+| `Settings > About device` warm launch (`TotalTime`) | 330 ms (4.49 Mbps banded green video) | **`327 ms`** (`25.46 Mbps` 16-bit debanded + dithered `bt709` MP4) | PASS |
