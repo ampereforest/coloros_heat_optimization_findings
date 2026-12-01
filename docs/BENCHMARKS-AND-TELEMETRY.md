@@ -204,3 +204,10 @@ Verified after a full clean flash (`fastboot flash super` + `erase userdata` + `
   - Video playback (30fps video): **`30` Hz overlay** (`renderRate=60.00 Hz`, `activeMode id=7`, LTPO matched to video FPS).
   - Paused video: **`1` Hz overlay** (`sf_idle=1`, `activeMode id=3`, `1 Hz` HW LTPO).
   - Comments open & scrolling: **`120` Hz overlay** (`sf_idle=0`, `activeMode id=1`, `120 Hz` LTPO, **0 `90 Hz` fallback**).
+
+### v9.0 Batch-3 Verification (`PLZ110_17.0.1.200(CN01)` on Xiaomi 15 `dada`)
+| Area | Metric | Before | After |
+|---|---|---|---|
+| **LTPO Idle Step-Down (`overlay.so` v6 -> v6.1)** | `Standard` `60 -> 10 -> 1 Hz` settle time | `~1,525 ms` (`350/1000 ms`) | **`~1,206 ms`** (`240/680 ms`, ~320 ms faster, 0 CPU polling) |
+| **`Developer options` Warm Launch** | `ActivityTaskManager` `TotalTime` | `516–555 ms` (`447–516 ms` AOT) | **`338–399 ms`** AOT (`-31% to -35%`, 0 crashes, 5/5 custom toggles verified) |
+| **3rd-Party Camera / QR Scanners** | Camera1 (Nekogram) & Camera2 dual-stream (`PRIVATE`+`YUV_420_888`) | — | **30.4 fps** live preview (`skip preview: 0`) & **26/26 frames** (`fail=0`) |

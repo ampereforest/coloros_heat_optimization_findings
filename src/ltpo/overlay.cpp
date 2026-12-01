@@ -44,9 +44,9 @@ static constexpr uintptr_t kOffAnimate            = 0x4d4cc8;
 static constexpr uint32_t kAnimBranchOrig  = 0x5401c2c0u; // b.eq 0x20ad0c
 static constexpr uint32_t kAnimBranchPatch = 0x14000e16u; // b    0x20ad0c
 
-static constexpr int64_t kIdle10Ms         = 300;
-static constexpr int64_t kIdle1Ms          = 1000;
-static constexpr int64_t kWindowNs         = 300LL * 1000000LL;
+static constexpr int64_t kIdle10Ms         = 240;
+static constexpr int64_t kIdle1Ms          = 680;
+static constexpr int64_t kWindowNs         = 240LL * 1000000LL;
 static constexpr int64_t kOverlayMinStepNs = 80LL * 1000000LL;
 static constexpr int     kRingSize         = 64;
 
@@ -685,7 +685,7 @@ static void overlay_init() {
         pthread_detach(tid);
     }
 
-    snprintf(status, sizeof(status), "%d:v6-hw-ltpo-std60-200-ready", getpid());
+    snprintf(status, sizeof(status), "%d:v6.1-hw-ltpo-std60-200-ready", getpid());
     __system_property_set("debug.nyako.ltpo.overlay_status", status);
     LOGI("%s", status);
 }
