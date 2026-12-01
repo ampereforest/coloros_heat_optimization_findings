@@ -263,3 +263,8 @@ All custom C/C++/Java sources, Python patch scripts, init files, and documentati
 - **`Settings > System & update > Taro's Menu` `"New about info card"` Toggle (`Settings.apk`):**
   - Added native COUI switch `"New about info card"` (`Settings.Global` key `cos17_new_about_info_card`, clean-flash default `0`).
   - When enabled (`1`), hides the classic centered `ColorOS 17.0` block plus both `"Version up to date"` text and its Frosted Glass pill, renders a crisp native top-right vector `"17"` + `"ColorOS"` overlay, and wires card-wide tap with COUI bouncy press-back spring animation (`0.96f/120ms -> 1.0f/260ms OvershootInterpolator(2.2f)`) to launch `com.oplus.ota/com.oplus.otaui.activity.EntryActivity`. Cleanly restores classic layout when toggled OFF (`0`).
+### v9.0 Batch-6 Refinements (`PLZ110_17.0.1.200(CN01)`)
+- **Stock `17.0.1.200` Purple/Orange `About device` Hero Restored + `New about info card` Polish (`Settings.apk`):**
+  - Restored authentic stock `PLZ110_17.0.1.200(CN01)` `ColorOS1506.mp4` (`3,650,928 B`) and all 9 stock purple/orange `_17` fallback WebPs inside `Settings.apk`.
+  - Pixel-matched top-right `"17"` (`128dp` SemiBold, `28.2%` card height) and `"ColorOS"` (`28.5dp` Medium) inside `NewAboutCardHelper` with dead-equal tight top/right margins (`8.8%` / `8.8%`, `top/right = 1.01`) and snug `3.6%` vertical gap.
+  - Guarded `AboutDeviceOtaUpdatePreference.showEasterEggVideo()` and `startLogoFadeInAnimation()` via `NewAboutCardHelper.hideEasterEggLogoIfEnabled()` so long-pressing the About card plays the fireworks Easter egg cleanly with **zero** centered `"ColorOS"` (`mColorEasterEggLogo`) overlap when `New about info card` is enabled (classic mode untouched when OFF).
