@@ -89,6 +89,7 @@ static int64_t  g_last_overlay_update_ns = 0;
 static thread_local int g_tls_override_hz = 0;
 static uint32_t g_policy_clamp_logged = 0;
 static int      g_user_cap_hz = 120;
+static int      g_hw_idle_hz  = 0;
 
 static inline int64_t mono_ns() {
     struct timespec ts;
@@ -112,6 +113,10 @@ static inline uint64_t float_to_u64(float f) {
 static int compute_real_hz_locked(int64_t now, int native_max_hz) {
     if (native_max_hz < 1) native_max_hz = 120;
     if (native_max_hz > 240) native_max_hz = 240;
+    int hw_idle = __atomic_load_n(&g_hw_idle_hz, __ATOMIC_ACQUIRE);
+    if (hw_idle > 0) {
+        return hw_idle;
+    }
     int cap_hz = __atomic_load_n(&g_user_cap_hz, __ATOMIC_ACQUIRE);
     if (cap_hz >= 45 && cap_hz < native_max_hz) {
         native_max_hz = cap_hz;
@@ -204,8 +209,8 @@ static void* watchdog_thread(void*) {
         if (want != g_idle_state) {
             g_idle_state = want;
             if (want != 0) {
-                g_self_repaint_budget = 6;
-                g_self_repaint_until_ns = now + 450LL * 1000000LL;
+                g_self_repaint_budget = 10;
+                g_self_repaint_until_ns = now + 650LL * 1000000LL;
                 g_idle_probe_ns = 0;
             }
             const char* val = (want == 0) ? "0" : ((want == 10) ? "10" : "1");
@@ -245,14 +250,23 @@ static int hook_set_policy(void* self, const void* policy_ptr) {
     memcpy(&default_mode, raw + 0x00, sizeof(default_mode));
     uint8_t allow_group = raw[0x04];
 
-    // Track Standard (60Hz cap, sfModeId=7) vs High/Auto (120Hz, sfModeId=0/1/4/5) without touching idle modes 2/3
-    if (default_mode >= 6 && default_mode <= 10) {
+    // Track HW LTPO idle (sfModeId 2=10Hz, 3=1Hz) & active user caps (sfModeId 6=90Hz, 7..10=60Hz, 0/1/4/5=120Hz)
+    if (default_mode == 3) {
+        __atomic_store_n(&g_hw_idle_hz, 1, __ATOMIC_RELEASE);
+    } else if (default_mode == 2) {
+        __atomic_store_n(&g_hw_idle_hz, 10, __ATOMIC_RELEASE);
+    } else if (default_mode == 6) {
+        __atomic_store_n(&g_hw_idle_hz, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_user_cap_hz, 90, __ATOMIC_RELEASE);
+    } else if (default_mode >= 7 && default_mode <= 10) {
+        __atomic_store_n(&g_hw_idle_hz, 0, __ATOMIC_RELEASE);
         float phys_max = 0.0f;
         memcpy(&phys_max, raw + 0x08 + 0x10, sizeof(float));
         if (phys_max > 45.0f && phys_max <= 65.0f) {
             __atomic_store_n(&g_user_cap_hz, 60, __ATOMIC_RELEASE);
         }
     } else if (default_mode == 0 || default_mode == 1 || default_mode == 4 || default_mode == 5) {
+        __atomic_store_n(&g_hw_idle_hz, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&g_user_cap_hz, 120, __ATOMIC_RELEASE);
     }
 
@@ -473,7 +487,7 @@ extern "C" __attribute__((visibility("hidden"))) void on_sf_composite() {
     }
     g_self_repaint_budget = 0;
 
-    if (g_idle_state == 1) {
+    if (g_idle_state == 1 || g_idle_state == 10) {
         if (g_idle_probe_ns == 0 || (now - g_idle_probe_ns) > 180LL * 1000000LL) {
             g_idle_probe_ns = now;
             pthread_mutex_unlock(&g_mtx);
@@ -482,8 +496,6 @@ extern "C" __attribute__((visibility("hidden"))) void on_sf_composite() {
         g_ts[g_head] = g_idle_probe_ns;
         g_head = (g_head + 1) & (kRingSize - 1);
         if (g_count < kRingSize) g_count++;
-        g_idle_probe_ns = 0;
-    } else if (g_idle_state != 0) {
         g_idle_probe_ns = 0;
     }
 
@@ -685,7 +697,7 @@ static void overlay_init() {
         pthread_detach(tid);
     }
 
-    snprintf(status, sizeof(status), "%d:v6.1-hw-ltpo-std60-200-ready", getpid());
+    snprintf(status, sizeof(status), "%d:v6.2-hw-ltpo-90-60-onextbox-ready", getpid());
     __system_property_set("debug.nyako.ltpo.overlay_status", status);
     LOGI("%s", status);
 }

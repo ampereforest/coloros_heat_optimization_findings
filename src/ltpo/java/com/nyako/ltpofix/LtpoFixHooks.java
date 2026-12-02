@@ -64,6 +64,7 @@ public final class LtpoFixHooks {
     private static volatile int sDirectorDisplayState = 2;
     private static volatile boolean sPanelAllowed;
     private static volatile boolean sPointerReady;
+    private static volatile boolean sUserStandard60;
     private static String sLastMapping;
 
     private static final Runnable WAKE_RESYNC_RUNNABLE = new Runnable() {
@@ -79,6 +80,15 @@ public final class LtpoFixHooks {
         @Override
         public void run() {
             onTouchIdleTimeout();
+        }
+    };
+
+    // Zero-polling one-shot: fires ONCE 1200ms after last touch stops to drop untouched
+    // UI apps with continuous backdrop/shader repaints (e.g. ONextBox) cleanly to 1 Hz HW LTPO.
+    private static final Runnable TOUCH_IDLE_1HZ_RUNNABLE = new Runnable() {
+        @Override
+        public void run() {
+            onTouchLongIdle();
         }
     };
 
@@ -183,6 +193,61 @@ public final class LtpoFixHooks {
             if (m.getModeId() == modeId) return m;
         }
         return null;
+    }
+
+    private static Display.Mode findModeByRate(Display.Mode[] modes, Display.Mode ref, float wantHz) {
+        if (modes == null || ref == null) return null;
+        for (Display.Mode m : modes) {
+            if (sameSize(m, ref) && Math.abs(m.getRefreshRate() - wantHz) < 1.5f) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    private static boolean setSpecsRangeMax(DisplayModeDirector.DesiredDisplayModeSpecs specs, float maxHz) {
+        try {
+            Object primary = field(specs, "primary");
+            if (primary != null) {
+                capRangeMax(field(primary, "physical"), maxHz);
+                capRangeMax(field(primary, "render"), maxHz);
+            }
+            Object appReq = field(specs, "appRequest");
+            if (appReq != null) {
+                capRangeMax(field(appReq, "physical"), maxHz);
+                capRangeMax(field(appReq, "render"), maxHz);
+            }
+            syncVrrPolicy(specs, maxHz);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void capRangeMax(Object range, float maxHz) throws Exception {
+        if (range == null) return;
+        Field fMin = findField(range.getClass(), "min");
+        Field fMax = findField(range.getClass(), "max");
+        if (fMin.getFloat(range) > maxHz) {
+            fMin.setFloat(range, 0.0f);
+        }
+        fMax.setFloat(range, maxHz);
+    }
+
+    private static boolean isFocusedPackage(String targetPkg) {
+        try {
+            Class<?> atm = Class.forName("android.app.ActivityTaskManager");
+            Object svc = atm.getMethod("getService").invoke(null);
+            if (svc == null) return false;
+            Object info = svc.getClass().getMethod("getFocusedRootTaskInfo").invoke(svc);
+            if (info == null) return false;
+            Object top = findField(info.getClass(), "topActivity").get(info);
+            if (top == null) return false;
+            String pkg = (String) top.getClass().getMethod("getPackageName").invoke(top);
+            return targetPkg.equals(pkg);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static boolean isIsolatedVariant(Display.Mode[] modes, Display.Mode target) {
@@ -464,6 +529,10 @@ public final class LtpoFixHooks {
         }
         int prev = sIdleLevel;
         sIdleLevel = wantLevel;
+        if (!sTouchActive && wantLevel != 1 && h != null) {
+            h.removeCallbacks(TOUCH_IDLE_1HZ_RUNNABLE);
+            h.postDelayed(TOUCH_IDLE_1HZ_RUNNABLE, 1200L);
+        }
         if (prev != wantLevel) {
             boolean applied = false;
             try {
@@ -490,6 +559,7 @@ public final class LtpoFixHooks {
         Handler h = sHandler;
         if (h != null) {
             h.removeCallbacks(TOUCH_END_RUNNABLE);
+            h.removeCallbacks(TOUCH_IDLE_1HZ_RUNNABLE);
             h.postDelayed(TOUCH_END_RUNNABLE, 320L);
         }
         if (prevIdle != 0) {
@@ -501,6 +571,40 @@ public final class LtpoFixHooks {
         if (SystemClock.uptimeMillis() - sLastTouchMs >= 300L && sTouchActive) {
             sTouchActive = false;
             applyCurrentIdleState();
+            Handler h = sHandler;
+            if (h != null && sIdleLevel != 1) {
+                h.removeCallbacks(TOUCH_IDLE_1HZ_RUNNABLE);
+                h.postDelayed(TOUCH_IDLE_1HZ_RUNNABLE, 1200L);
+            }
+        }
+    }
+
+    private static void onTouchLongIdle() {
+        if (sTouchActive || sIdleLevel == 1) return;
+        if (SystemClock.uptimeMillis() - sLastTouchMs < 1100L) return;
+        final Object dir;
+        final Handler h;
+        synchronized (STATE_LOCK) {
+            dir = sDirector;
+            h = sHandler;
+        }
+        if (dir == null || !checkIdleAllowed(dir)) return;
+        // System-side ONextBox (com.mi.onextbox) 1 Hz HW LTPO: drop cleanly to GROUP_IDLE_1 (sfModeId=3)
+        // when untouched >=1.2s even if LiquidGlass/Compose shader repaints keep sf_idle=0.
+        if (!isFocusedPackage("com.mi.onextbox")) return;
+        sIdleLevel = 1;
+        boolean applied = false;
+        try {
+            applied = invalidateAndApply(dir);
+        } catch (Throwable err) {
+            Log.w(TAG, "onTouchLongIdle invalidateAndApply failed: " + err);
+        }
+        if (!applied) {
+            triggerDirectorNotify();
+        }
+        if (h != null && syspropInt(P_SF_OVERLAY, 0) == 1) {
+            h.removeCallbacks(OVERLAY_REPAINT_RUNNABLE);
+            h.postDelayed(OVERLAY_REPAINT_RUNNABLE, 15L);
         }
     }
 
@@ -623,10 +727,41 @@ public final class LtpoFixHooks {
         onPropertiesChanged();
     }
 
+    private static int getUserMaxHz(Object director) {
+        try {
+            Object ctx = field(director, "mContext");
+            if (ctx == null) return 120;
+            Object cr = ctx.getClass().getMethod("getContentResolver").invoke(ctx);
+            if (cr == null) return 120;
+            Class<?> crCls = Class.forName("android.content.ContentResolver");
+            Class<?> sec = Class.forName("android.provider.Settings$Secure");
+            int oplusRr = ((Integer) sec.getMethod("getInt", crCls, String.class, int.class)
+                .invoke(null, cr, "oplus_customize_screen_refresh_rate", 0)).intValue();
+            if (oplusRr == 2) return 60;
+            if (oplusRr == 1) return 90;
+            int choiceRate = ((Integer) sec.getMethod("getInt", crCls, String.class, int.class)
+                .invoke(null, cr, "choice_mode_rate", 120)).intValue();
+            if (choiceRate == 90) return 90;
+            if (oplusRr == 3) return 120;
+            Class<?> sys = Class.forName("android.provider.Settings$System");
+            float peak = ((Float) sys.getMethod("getFloat", crCls, String.class, float.class)
+                .invoke(null, cr, "peak_refresh_rate", 120.0f)).floatValue();
+            if (peak > 45.0f && peak <= 65.0f) return 60;
+            if (peak > 85.0f && peak <= 95.0f) return 90;
+            return 120;
+        } catch (Throwable t) {
+            return 120;
+        }
+    }
+
     private static boolean shouldOverrideLowRateToLtpo(Display.Mode mode) {
         float hz = mode.getRefreshRate();
         if (hz >= 55.0f && hz <= 65.0f) {
-            return sTouchActive || (sIdleLevel != 0) || syspropBool(P_IME_SHOWN, false);
+            // Task 2.2: NEVER override 60 Hz (Standard or disabled app in Supported Apps) up to 120 Hz on touch/IME!
+            // Engage hardware LTPO (10 Hz -> 1 Hz) strictly when idle.
+            return (syspropInt(P_AUTO_IDLE, 0) == 1)
+                && !sTouchActive && sPanelAllowed && sPointerReady
+                && (sIdleLevel == 10 || sIdleLevel == 1);
         }
         return false;
     }
@@ -637,9 +772,14 @@ public final class LtpoFixHooks {
         if (specs == null || specs.baseModeId < 0 || displayId != 0 || forceMode <= 0) {
             return specs;
         }
+        int userMaxHz = getUserMaxHz(director);
+        boolean std60 = (userMaxHz == 60);
+        sUserStandard60 = std60;
+
         boolean isolated;
         int state = 2;
         Display.Mode target;
+        Display.Mode cap90Mode = null;
         Object lock = field(director, "mLock");
         synchronized (lock) {
             @SuppressWarnings("unchecked")
@@ -663,12 +803,38 @@ public final class LtpoFixHooks {
                 state = ((Integer) field(bo, "mDefaultDisplayState")).intValue();
                 if (state != 3 && state != 4) {
                     if (state != 2) return specs;
-                    if (!sameRate(orig.getRefreshRate(), target.getRefreshRate())
+                    boolean wantIdleLtpo = (syspropInt(P_AUTO_IDLE, 0) == 1)
+                        && !sTouchActive && sPanelAllowed && sPointerReady
+                        && (sIdleLevel == 10 || sIdleLevel == 1);
+                    if (std60) {
+                        if (!wantIdleLtpo) {
+                            return specs;
+                        }
+                    } else if (userMaxHz == 90 && !wantIdleLtpo) {
+                        // Task 2.1: Honor user's 90 Hz drop-down cap in Auto-select & High while keeping 60 Hz apps at 60 Hz
+                        if (orig.getRefreshRate() > 95.0f) {
+                            cap90Mode = findModeByRate(modes, orig, 90.0f);
+                        }
+                        if (cap90Mode == null) {
+                            return specs;
+                        }
+                    } else if (!sameRate(orig.getRefreshRate(), target.getRefreshRate())
                         && !shouldOverrideLowRateToLtpo(orig)) {
                         return specs;
                     }
                 }
             }
+        }
+
+        if (cap90Mode != null) {
+            DisplayModeDirector.DesiredDisplayModeSpecs out90 = new DisplayModeDirector.DesiredDisplayModeSpecs();
+            out90.copyFrom(specs);
+            out90.baseModeId = cap90Mode.getModeId();
+            out90.allowGroupSwitching = false;
+            if (!setSpecsRangeMax(out90, cap90Mode.getRefreshRate())) {
+                return specs;
+            }
+            return out90;
         }
 
         if (!isolated) {
@@ -842,9 +1008,18 @@ public final class LtpoFixHooks {
                         Display.Mode targetDm = (Display.Mode) field(targetRec, "mMode");
                         Display.Mode curDm = (Display.Mode) field(curRec, "mMode");
                         if (targetDm != null && curDm != null && sameSize(curDm, targetDm)) {
-                            boolean wantForce = (specs.baseModeId == forceMode)
-                                || (state == 3 || state == 4)
-                                || (state == 2 && shouldOverrideLowRateToLtpo(curDm));
+                            boolean std60 = sUserStandard60;
+                            boolean wantForce;
+                            if (state == 3 || state == 4) {
+                                wantForce = true;
+                            } else if (std60) {
+                                wantForce = (state == 2 && syspropInt(P_AUTO_IDLE, 0) == 1
+                                    && !sTouchActive && sPanelAllowed && sPointerReady
+                                    && (sIdleLevel == 10 || sIdleLevel == 1));
+                            } else {
+                                wantForce = (specs.baseModeId == forceMode)
+                                    || (state == 2 && shouldOverrideLowRateToLtpo(curDm));
+                            }
                             if (wantForce) {
                                 boolean clampMinZero = (state == 3 || state == 4 || sIdleLevel != 0);
                                 DisplayModeDirector.DesiredDisplayModeSpecs copy =

@@ -11,6 +11,12 @@
 #include <unistd.h>
 
 extern "C" {
+uint32_t __system_property_area_serial(void);
+uint32_t __system_property_serial(const prop_info* pi);
+bool __system_property_wait(const prop_info* pi, uint32_t old_serial, uint32_t* new_serial_ptr, const struct timespec* relative_timeout);
+}
+
+extern "C" {
 
 struct NyakoRule {
     uint64_t reserved;
@@ -183,7 +189,7 @@ const char* nyako_plugin_get_name() {
 
 __attribute__((visibility("default")))
 int nyako_plugin_get_version() {
-    return 8;
+    return 9;
 }
 
 __attribute__((visibility("default")))
