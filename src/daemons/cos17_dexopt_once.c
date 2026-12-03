@@ -26,7 +26,7 @@
 typedef int (*prop_set_fn)(const char* key, const char* value);
 typedef int (*prop_get_fn)(const char* key, char* value);
 
-#define DEXOPT_VER "90"
+#define DEXOPT_VER "91"
 
 static const char* const kSpeedPackages[] = {
     "com.android.systemui",
@@ -167,8 +167,8 @@ int main(int argc, char** argv) {
     size_t n_speed = sizeof(kSpeedPackages) / sizeof(kSpeedPackages[0]);
     for (size_t i = 0; i < n_speed; ++i) {
         int rc = compile_pkg(kSpeedPackages[i], "speed", 0);
-        if (i == 0) {
-            (void)compile_pkg(kSpeedPackages[0], "speed", 1);
+        if (i == 0 || i == 1 || i == 5 || i == 6 || i == 7) {
+            (void)compile_pkg(kSpeedPackages[i], "speed", 1);
         }
         if ((i == 0 || i == 6 || i == 7) && rc != 0) {
             critical_ok = 0;

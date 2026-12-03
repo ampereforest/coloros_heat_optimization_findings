@@ -27,7 +27,7 @@
 typedef int (*prop_set_fn)(const char* key, const char* value);
 typedef int (*prop_get_fn)(const char* key, char* value);
 
-#define HYGIENE_VER "93"
+#define HYGIENE_VER "94"
 #define GBOARD_IME "com.google.android.inputmethod.latin/com.google.android.inputmethod.latin.LatinIME"
 
 static void write_node(const char* path, const char* val) {
@@ -196,6 +196,7 @@ static const char* const kUid1000QuietPkgs[] = {
     "com.oplus.sau",
     "com.oplus.customize.coreapp",
     "com.oplus.atlas",
+    "com.oplus.subsys",
 };
 
 static const char* const kBgAppOps[] = {
@@ -236,9 +237,13 @@ static void apply_volatile_ebpf_denylist(void) {
 }
 
 int main(void) {
-    /* 0. Apply rootless VM watermark & swappiness + midas_ostats restriction + dada haptics rail (0 forks, 0 AVCs) */
+    /* 0. Apply rootless VM/KGSL idle efficiency + midas_ostats restriction + dada haptics rail (0 forks, 0 AVCs) */
     write_node("/proc/sys/vm/swappiness", "30\n");
     write_node("/proc/sys/vm/watermark_scale_factor", "40\n");
+    write_node("/proc/sys/vm/stat_interval", "10\n");
+    write_node("/proc/sys/vm/dirty_writeback_centisecs", "1500\n");
+    write_node("/proc/sys/vm/dirty_expire_centisecs", "3000\n");
+    write_node("/sys/class/kgsl/kgsl-3d0/idle_timer", "50\n");
     write_node("/sys/class/qcom-haptics/fifo_vmax", "8200\n");
     write_node("/sys/class/qcom-haptics/mi_f0_ctrl", "1700\n");
     set_prop_safe("persist.sys.midas_ostats.restriction", "1");

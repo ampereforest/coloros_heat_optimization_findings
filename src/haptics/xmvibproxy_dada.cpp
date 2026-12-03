@@ -308,9 +308,9 @@ static int32_t amp_to_hw_mv(float amp) {
 
 static float mv_to_hw_amp(float target_mv) {
     float rail = g_fifo_vmax_mv.load(std::memory_order_relaxed);
-    float mv = clampf(target_mv, 950.0f, 5200.0f);
+    float mv = clampf(target_mv, 950.0f, 6600.0f);
     float mag = mv * 32767.0f / rail;
-    return clampf((mag - 3071.0f) / 29696.0f, 0.05f, 0.80f);
+    return clampf((mag - 3071.0f) / 29696.0f, 0.05f, 0.85f);
 }
 
 // Perceptual convex intensity curve across ColorOS Haptic intensity (300..2400):
@@ -338,15 +338,15 @@ static float profile_voltage_mult(int profile) {
 // Per-slot relative tactile hierarchy (keyboard, nav gestures, UI controls & anti-rattle calls)
 static float slot_voltage_mult(TactileSlot slot) {
     static const float kSlot[10] = {
-        0.74f,  // SLOT_KEY_LIGHT  (whisper-crisp typing)
-        0.82f,  // SLOT_KEY_MED    (balanced flagship key)
-        0.90f,  // SLOT_KEY_STRONG (backspace/enter)
+        1.14f,  // SLOT_KEY_LIGHT  (v4.2 boosted crisp Gboard key tap: up to 5,800 mV)
+        1.22f,  // SLOT_KEY_MED    (v4.2 boosted balanced flagship key: up to 6,200 mV)
+        1.28f,  // SLOT_KEY_STRONG (v4.2 boosted backspace/enter: up to 6,400 mV)
         0.62f,  // SLOT_NAV_PULL   (gentle velvety edge pull)
         0.70f,  // SLOT_NAV_REL    (smooth crisp back/home release)
         0.86f,  // SLOT_UI_BTN
         0.92f,  // SLOT_UI_SW
         0.68f,  // SLOT_UI_DET     (ultra-fine slider/picker ticks)
-        0.82f,  // SLOT_CALL_BEAT  (rich, clean non-rattling incoming call)
+        0.82f,  // SLOT_CALL_BEAT  (rich, clean non-rattling incoming call — unchanged)
         0.96f,  // SLOT_HEAVY
     };
     return kSlot[static_cast<int>(slot)];
@@ -356,9 +356,9 @@ static float compute_hw_amp_for_slot(int profile, TactileSlot slot, int32_t user
                                      float rel_mult = 1.0f) {
     float max_cap = 4600.0f;
     switch (slot) {
-        case SLOT_KEY_LIGHT:  max_cap = 3800.0f; break;
-        case SLOT_KEY_MED:    max_cap = 4200.0f; break;
-        case SLOT_KEY_STRONG: max_cap = 4500.0f; break;
+        case SLOT_KEY_LIGHT:  max_cap = 5800.0f; break;
+        case SLOT_KEY_MED:    max_cap = 6200.0f; break;
+        case SLOT_KEY_STRONG: max_cap = 6400.0f; break;
         case SLOT_NAV_PULL:   max_cap = (profile == 2) ? 3150.0f : 3400.0f; break;
         case SLOT_NAV_REL:    max_cap = (profile == 2) ? 3450.0f : 3750.0f; break;
         case SLOT_UI_BTN:     max_cap = 4400.0f; break;
@@ -1204,7 +1204,7 @@ static binder_status_t vib_onTransact(AIBinder* binder, transaction_code_t code,
             pthread_mutex_lock(&g_work_mu);
             cancel_worker_locked();
             pthread_mutex_unlock(&g_work_mu);
-            TactileSlot sl = (timeout_ms <= 16) ? SLOT_KEY_LIGHT : (timeout_ms <= 25 ? SLOT_KEY_MED : SLOT_UI_BTN);
+            TactileSlot sl = (timeout_ms <= 16) ? SLOT_KEY_LIGHT : (timeout_ms <= 25 ? SLOT_KEY_MED : SLOT_KEY_STRONG);
             int32_t rtp = slot_to_rtp(p, sl);
             int32_t sdur = slot_duration_ms(p, sl);
             float amp = compute_hw_amp_for_slot(p, sl, touch_s, rel_amp);

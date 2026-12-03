@@ -46,8 +46,12 @@ on post-fs-data
     write /proc/sys/vm/swappiness 30
     write /proc/sys/vm/watermark_scale_factor 40
     write /proc/sys/vm/vfs_cache_pressure 80
+    write /proc/sys/vm/stat_interval 10
+    write /proc/sys/vm/dirty_writeback_centisecs 1500
+    write /proc/sys/vm/dirty_expire_centisecs 3000
     write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
     write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
+    write /sys/class/kgsl/kgsl-3d0/idle_timer 50
 
 on boot
     setprop persist.oplus.wfd.on 1
@@ -60,9 +64,9 @@ on boot
     write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
-    write /dev/cpuctl/display/cpu.uclamp.min 2
-    write /dev/cpuctl/systemui/cpu.uclamp.min 2
-    write /dev/cpuctl/top-app/cpu.uclamp.min 2
+    write /dev/cpuctl/display/cpu.uclamp.min 5
+    write /dev/cpuctl/systemui/cpu.uclamp.min 5
+    write /dev/cpuctl/top-app/cpu.uclamp.min 5
 
 on property:init.svc.vendor.mi_thermald=running
     write /sys/class/thermal/thermal_message/sconfig 0
@@ -99,9 +103,9 @@ on property:sys.boot_completed=1
     write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
-    write /dev/cpuctl/display/cpu.uclamp.min 2
-    write /dev/cpuctl/systemui/cpu.uclamp.min 2
-    write /dev/cpuctl/top-app/cpu.uclamp.min 2
+    write /dev/cpuctl/display/cpu.uclamp.min 5
+    write /dev/cpuctl/systemui/cpu.uclamp.min 5
+    write /dev/cpuctl/top-app/cpu.uclamp.min 5
 
 # Apply thermally balanced WALT governor, VM/kswapd, & RPS parameters after vendor post_boot finishes
 # (ZERO scaling_max_freq capping — full 3.53 GHz Medium and 4.32 GHz Prime remain 100% available)
@@ -118,9 +122,9 @@ on property:sys.boot_completed=1 && property:vendor.post_boot.parsed=1
     write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
-    write /dev/cpuctl/display/cpu.uclamp.min 2
-    write /dev/cpuctl/systemui/cpu.uclamp.min 2
-    write /dev/cpuctl/top-app/cpu.uclamp.min 2
+    write /dev/cpuctl/display/cpu.uclamp.min 5
+    write /dev/cpuctl/systemui/cpu.uclamp.min 5
+    write /dev/cpuctl/top-app/cpu.uclamp.min 5
     write /sys/devices/system/cpu/cpufreq/policy0/walt/up_rate_limit_us 4000
     write /sys/devices/system/cpu/cpufreq/policy0/walt/down_rate_limit_us 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/up_rate_limit_us 4000
@@ -148,10 +152,10 @@ on property:sys.boot_completed=1 && property:vendor.post_boot.parsed=1
     write /sys/devices/system/cpu/cpu0/core_ctl/not_preferred "1 1 0 0 0 0"
     write /sys/devices/system/cpu/cpu6/core_ctl/busy_up_thres "75 75"
     write /sys/devices/system/cpu/cpu6/core_ctl/busy_down_thres "40 40"
-    write /proc/sys/walt/input_boost/input_boost_freq "844800 0 0 0 0 0 0 0"
-    write /proc/sys/walt/input_boost/input_boost_ms 50
-    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1056000 0 0 0 0 0 1209600 0"
-    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 120
+    write /proc/sys/walt/input_boost/input_boost_freq "1152000 0 0 0 0 0 1017600 0"
+    write /proc/sys/walt/input_boost/input_boost_ms 60
+    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1555200 0 0 0 0 0 1804800 0"
+    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 180
     write /proc/sys/walt/input_boost/powerkey_sched_boost_on_input 0
     # Stop kswapd0 thrashing when >6 GB RAM is available
     # Enable MGLRU + balanced VM/KGSL to eliminate idle kswapd0 thrashing & allow 160 MHz GPU idle
@@ -160,8 +164,12 @@ on property:sys.boot_completed=1 && property:vendor.post_boot.parsed=1
     write /proc/sys/vm/swappiness 30
     write /proc/sys/vm/watermark_scale_factor 40
     write /proc/sys/vm/vfs_cache_pressure 80
+    write /proc/sys/vm/stat_interval 10
+    write /proc/sys/vm/dirty_writeback_centisecs 1500
+    write /proc/sys/vm/dirty_expire_centisecs 3000
     write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
     write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
+    write /sys/class/kgsl/kgsl-3d0/idle_timer 50
     # Offload 5G rmnet_ipa0 (was rx-0=02 single CPU1, rx-1=00!) + rmnet_data*, USB rndis0, and Wi-Fi/Hotspot wlan0/wlan2 to CPU2-5 (3c)
     write /sys/class/net/rmnet_ipa0/queues/rx-0/rps_cpus 3c
     write /sys/class/net/rmnet_ipa0/queues/rx-1/rps_cpus 3c
@@ -214,9 +222,9 @@ on property:sys.user.0.ce_available=true
     write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
-    write /dev/cpuctl/display/cpu.uclamp.min 2
-    write /dev/cpuctl/systemui/cpu.uclamp.min 2
-    write /dev/cpuctl/top-app/cpu.uclamp.min 2
+    write /dev/cpuctl/display/cpu.uclamp.min 5
+    write /dev/cpuctl/systemui/cpu.uclamp.min 5
+    write /dev/cpuctl/top-app/cpu.uclamp.min 5
     write /sys/devices/system/cpu/cpufreq/policy0/walt/up_rate_limit_us 4000
     write /sys/devices/system/cpu/cpufreq/policy0/walt/down_rate_limit_us 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/up_rate_limit_us 4000
@@ -237,10 +245,10 @@ on property:sys.user.0.ce_available=true
     write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
     write /proc/sys/walt/sched_ed_boost 0
     write /proc/sys/walt/sched_conservative_pl 1
-    write /proc/sys/walt/input_boost/input_boost_freq "844800 0 0 0 0 0 0 0"
-    write /proc/sys/walt/input_boost/input_boost_ms 50
-    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1056000 0 0 0 0 0 1209600 0"
-    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 120
+    write /proc/sys/walt/input_boost/input_boost_freq "1152000 0 0 0 0 0 1017600 0"
+    write /proc/sys/walt/input_boost/input_boost_ms 60
+    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1555200 0 0 0 0 0 1804800 0"
+    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 180
     write /proc/sys/walt/input_boost/powerkey_sched_boost_on_input 0
     write /sys/class/net/rmnet_ipa0/queues/rx-0/rps_cpus 3c
     write /sys/class/net/rmnet_ipa0/queues/rx-1/rps_cpus 3c
@@ -262,8 +270,12 @@ on property:sys.user.0.ce_available=true
     write /proc/sys/vm/swappiness 30
     write /proc/sys/vm/watermark_scale_factor 40
     write /proc/sys/vm/vfs_cache_pressure 80
+    write /proc/sys/vm/stat_interval 10
+    write /proc/sys/vm/dirty_writeback_centisecs 1500
+    write /proc/sys/vm/dirty_expire_centisecs 3000
     write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
     write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
+    write /sys/class/kgsl/kgsl-3d0/idle_timer 50
 
 on property:wlan.driver.status=ok
     write /sys/class/net/wlan0/queues/rx-0/rps_cpus 3c
@@ -370,7 +382,7 @@ on property:sys.boot_completed=1 && property:persist.vendor.debug.cwb.disable=tr
     setprop persist.vendor.debug.cwb.disable false
 
 # Re-assert balanced WALT tunables once post-unlock hygiene completes (guards against late perf-hal init resets)
-on property:persist.sys.cos17.hygiene_ver=93
+on property:persist.sys.cos17.hygiene_ver=94
     write /sys/class/qcom-haptics/fifo_vmax 8200
     write /sys/class/qcom-haptics/mi_f0_ctrl 1700
     write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
@@ -380,16 +392,20 @@ on property:persist.sys.cos17.hygiene_ver=93
     write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/systemui/cpu.uclamp.latency_sensitive 1
     write /dev/cpuctl/touch/cpu.uclamp.latency_sensitive 1
-    write /dev/cpuctl/display/cpu.uclamp.min 2
-    write /dev/cpuctl/systemui/cpu.uclamp.min 2
-    write /dev/cpuctl/top-app/cpu.uclamp.min 2
+    write /dev/cpuctl/display/cpu.uclamp.min 5
+    write /dev/cpuctl/systemui/cpu.uclamp.min 5
+    write /dev/cpuctl/top-app/cpu.uclamp.min 5
     write /sys/kernel/mm/lru_gen/enabled 7
     write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
     write /proc/sys/vm/swappiness 30
     write /proc/sys/vm/watermark_scale_factor 40
     write /proc/sys/vm/vfs_cache_pressure 80
+    write /proc/sys/vm/stat_interval 10
+    write /proc/sys/vm/dirty_writeback_centisecs 1500
+    write /proc/sys/vm/dirty_expire_centisecs 3000
     write /sys/class/kgsl/kgsl-3d0/min_pwrlevel 13
     write /sys/class/kgsl/kgsl-3d0/default_pwrlevel 13
+    write /sys/class/kgsl/kgsl-3d0/idle_timer 50
     write /sys/devices/system/cpu/bus_dcvs/memlat_settings/sample_ms 20
     write /sys/devices/system/cpu/bus_dcvs/memlat_settings/cpucp_sample_ms 20
     write /sys/devices/system/cpu/bus_dcvs/LLCC/240b7400.qcom,bwmon-llcc-prime/sample_ms 20
@@ -403,10 +419,10 @@ on property:persist.sys.cos17.hygiene_ver=93
     write /sys/devices/system/cpu/cpufreq/policy6/walt/boost -10
     write /sys/devices/system/cpu/cpufreq/policy0/walt/pl 0
     write /sys/devices/system/cpu/cpufreq/policy6/walt/pl 0
-    write /proc/sys/walt/input_boost/input_boost_freq "844800 0 0 0 0 0 0 0"
-    write /proc/sys/walt/input_boost/input_boost_ms 50
-    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1056000 0 0 0 0 0 1209600 0"
-    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 120
+    write /proc/sys/walt/input_boost/input_boost_freq "1152000 0 0 0 0 0 1017600 0"
+    write /proc/sys/walt/input_boost/input_boost_ms 60
+    write /proc/sys/walt/input_boost/powerkey_input_boost_freq "1555200 0 0 0 0 0 1804800 0"
+    write /proc/sys/walt/input_boost/powerkey_input_boost_ms 180
 
 # v9.0 Task 1: Silence verbose idle radio/telemetry logcat churn (zero functional change)
 on property:sys.boot_completed=1
@@ -417,6 +433,7 @@ on property:sys.boot_completed=1
     write /sys/devices/system/cpu/cpufreq/policy0/walt/hispeed_freq 384000
     write /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq 556800
     write /sys/devices/system/cpu/cpufreq/policy6/walt/hispeed_freq 1017600
+    setprop persist.traced.enable 0
     setprop persist.log.tag.SatelliteController S
     setprop persist.log.tag.NtnCapabilityResolver S
     setprop persist.log.tag.OplusCustomizeRestrictionManager S
