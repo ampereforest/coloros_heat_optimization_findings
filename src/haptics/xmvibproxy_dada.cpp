@@ -1,8 +1,8 @@
-// xmvibproxy_dada.cpp (v4 Anti-Rattle & Plush Tactile Edition) — Xiaomi 15 (dada) Haptics Proxy
+// xmvibproxy_dada.cpp (v4.3) — Xiaomi 15 (dada) Haptics Proxy
 // Routes all 3 minimalist Settings Haptics Style stops onto Xiaomi's genuine factory-calibrated
 // AAC/RichTap /odm/firmware/*_P_RTP.bin waveforms with dynamic live /sys/class/qcom-haptics/fifo_vmax
-// calibration, smooth perceptual convex voltage scaling (powf(u, 1.35f)), and anti-rattle incoming-call
-// envelope shaping (<= 4,350 mV cap with soft attack/decay & mechanical recovery breather).
+// calibration. Direct keyboard taps use a separate piecewise voltage curve. Other effects retain
+// the convex curve and calls retain the <= 4,350 mV anti-rattle envelope.
 //
 // Zero background polling threads. Zero FF_GAIN writes during active playback (zero rc=-16 EBUSY).
 // Bounded boot-only checkService() discovery (zero waitForService SELinux AVCs).
@@ -313,6 +313,31 @@ static float mv_to_hw_amp(float target_mv) {
     return clampf((mag - 3071.0f) / 29696.0f, 0.05f, 0.85f);
 }
 
+static constexpr int32_t kKeyMaxMv = 8200;
+
+static int32_t key_mv_from_user_strength(int32_t user_strength) {
+    constexpr int32_t kLow = 300, kMid = 1350, kHigh = 2400;
+    constexpr int32_t kLowMv = 2000, kMidMv = 6150;
+    if (user_strength <= kLow) return kLowMv;
+    if (user_strength >= kHigh) return kKeyMaxMv;
+
+    // Clamp inputs before arithmetic: even the largest product is only 1050 * 4150.
+    if (user_strength <= kMid) {
+        return kLowMv + (user_strength - kLow) * (kMidMv - kLowMv) / (kMid - kLow);
+    }
+    return kMidMv + (user_strength - kMid) * (kKeyMaxMv - kMidMv) / (kHigh - kMid);
+}
+
+static float key_mv_to_hw_amp(float target_mv, int32_t rail_mv) {
+    // rail_mv is the validated, positive FIFO rail readback (or the 8200 mV default).
+    const float max_mv = rail_mv < kKeyMaxMv ? rail_mv : kKeyMaxMv;
+    const int32_t mv = static_cast<int32_t>(clampf(target_mv, 0.0f, max_mv));
+    // The HAL truncates magnitude, then the driver truncates (magnitude * rail) / 32767.
+    // Choose the first magnitude that reaches mv, then invert inside that magnitude's bin.
+    const int32_t mag = static_cast<int32_t>((static_cast<int64_t>(mv) * 32767 + rail_mv - 1) / rail_mv);
+    return clampf((mag + 0.25f - 3071.0f) / 29696.0f, 0.05f, 1.0f);
+}
+
 // Perceptual convex intensity curve across ColorOS Haptic intensity (300..2400):
 //   Low  ( 300 /   0%): ~1,150 mV (whisper-soft, feather-refined — zero coarseness!)
 //   Mid  (1200 /  43%): ~2,420 mV (poised, clean everyday flagship tap)
@@ -484,34 +509,54 @@ static void reset_vf_locked() {
     }
 }
 
-// Pre-upload amplitude + perform on Xiaomi IVibrator/vibratorfeature (single lock, zero EBUSY!)
-static bool vf_perform_rtp(int32_t rtp_id, float amp, int32_t* out_dur_ms = nullptr, int32_t protect_tail_ms = 0) {
+enum class RtpLevel { LegacyAmplitude, KeyTargetMv };
+
+// Pre-upload amplitude + perform on Xiaomi IVibrator/vibratorfeature under one lock.
+static bool vf_perform_rtp(int32_t rtp_id, float level, int32_t* out_dur_ms = nullptr,
+                           int32_t protect_tail_ms = 0, RtpLevel unit = RtpLevel::LegacyAmplitude,
+                           float* applied_amp = nullptr) {
     pthread_mutex_lock(&g_vf_mu);
     AIBinder* vf = get_vf_locked();
     if (!vf) {
         pthread_mutex_unlock(&g_vf_mu);
         return false;
     }
-    amp = clampf(amp, 0.01f, 0.96f);
+    // Resolve key mV only after connecting: get_vf_locked() may refresh the rail on reconnect.
+    const bool is_key = unit == RtpLevel::KeyTargetMv;
+    const float amp = is_key
+        ? key_mv_to_hw_amp(level, static_cast<int32_t>(g_fifo_vmax_mv.load(std::memory_order_relaxed)))
+        : clampf(level, 0.01f, 0.96f);
+    if (applied_amp) *applied_amp = amp;
 
     // 1. Pre-upload amplitude (sets mCurrMagnitudeExtOnce BEFORE EVIOCSFF upload — zero FF_GAIN race!)
     AParcel* in_a = nullptr;
     AParcel* out_a = nullptr;
+    binder_status_t amp_status = STATUS_OK;
+    bool key_amp_ready = false;
     if (B.prepareTransaction(vf, &in_a) == STATUS_OK) {
-        B.parcel_writeFloat(in_a, amp);
-        binder_status_t st = B.transact(vf, 6 /* setAmplitude */, &in_a, &out_a, 0);
-        if (out_a) B.parcel_delete(out_a);
-        if (st == STATUS_DEAD_OBJECT) {
-            reset_vf_locked();
-            pthread_mutex_unlock(&g_vf_mu);
-            return false;
+        binder_status_t write_status = B.parcel_writeFloat(in_a, amp);
+        if (!is_key || write_status == STATUS_OK) {
+            amp_status = B.transact(vf, 6 /* setAmplitude */, &in_a, &out_a, 0);
+            int32_t ex = -1;
+            key_amp_ready = is_key && amp_status == STATUS_OK && out_a &&
+                B.parcel_readInt32(out_a, &ex) == STATUS_OK && ex == 0;
+        } else {
+            B.parcel_delete(in_a);
         }
+        if (out_a) B.parcel_delete(out_a);
+    }
+    if (amp_status == STATUS_DEAD_OBJECT) reset_vf_locked();
+    if (amp_status == STATUS_DEAD_OBJECT || (is_key && !key_amp_ready)) {
+        // Do not play a v4.3 key RTP at stale/default amplitude; let the caller fall back.
+        pthread_mutex_unlock(&g_vf_mu);
+        return false;
     }
 
     // 2. Perform RTP effect (strength byte = 2 STRONG; exact scaling comes from mCurrMagnitudeExtOnce)
     AParcel* in_p = nullptr;
     AParcel* out_p = nullptr;
     bool ok = false;
+    bool vf_dead = false;
     if (B.prepareTransaction(vf, &in_p) == STATUS_OK) {
         B.parcel_writeInt32(in_p, rtp_id);
         B.parcel_writeByte(in_p, 2);
@@ -531,11 +576,37 @@ static bool vf_perform_rtp(int32_t rtp_id, float amp, int32_t* out_dur_ms = null
             }
         } else if (st == STATUS_DEAD_OBJECT) {
             reset_vf_locked();
+            vf_dead = true;
         }
         if (out_p) B.parcel_delete(out_p);
     }
+
+    // 3. Zero carry-over guarantee (v4.3): immediately clear the elevated SLOT_KEY_* amplitude
+    // latch back to safe neutral baseline (0.45f, ~4,110 mV <= call cap) on BOTH success and
+    // error paths so boosted key gain can NEVER leak into any subsequent UI or call vibration.
+    if (is_key && key_amp_ready && !vf_dead) {
+        AParcel* in_r = nullptr;
+        AParcel* out_r = nullptr;
+        if (B.prepareTransaction(vf, &in_r) == STATUS_OK) {
+            if (B.parcel_writeFloat(in_r, 0.45f) == STATUS_OK) {
+                binder_status_t rst = B.transact(vf, 6 /* setAmplitude */, &in_r, &out_r, 0);
+                if (rst == STATUS_DEAD_OBJECT) reset_vf_locked();
+            } else {
+                B.parcel_delete(in_r);
+            }
+            if (out_r) B.parcel_delete(out_r);
+        }
+    }
     pthread_mutex_unlock(&g_vf_mu);
     return ok;
+}
+
+static bool vf_perform_key_rtp(int32_t rtp_id, int32_t user_strength, float rel_amp,
+                               float& applied_amp, int32_t* out_dur_ms, int32_t protect_tail_ms) {
+    // The curve defines full-strength keyboard taps. Keep the request's relative attenuation.
+    const float target_mv = key_mv_from_user_strength(user_strength) * rel_amp;
+    return vf_perform_rtp(rtp_id, target_mv, out_dur_ms, protect_tail_ms,
+                          RtpLevel::KeyTargetMv, &applied_amp);
 }
 
 static bool vf_on(int32_t ms, float amp) {
@@ -1128,10 +1199,16 @@ static bool handle_perform_intercept(int32_t id, int32_t strength, AIBinder* cb,
             int32_t user_int = 2000;
             float rel = 1.0f;
             resolve_intensity(strength, false, user_int, rel);
-            float amp = compute_hw_amp_for_slot(p, slot, user_int, rel);
             int32_t rtp = slot_to_rtp(p, slot);
             int32_t drv_dur = 0;
-            bool ok = vf_perform_rtp(rtp, amp, &drv_dur, slot_dur);
+            float amp = 0.0f;
+            bool ok;
+            if (slot == SLOT_KEY_LIGHT || slot == SLOT_KEY_MED || slot == SLOT_KEY_STRONG) {
+                ok = vf_perform_key_rtp(rtp, user_int, rel, amp, &drv_dur, slot_dur);
+            } else {
+                amp = compute_hw_amp_for_slot(p, slot, user_int, rel);
+                ok = vf_perform_rtp(rtp, amp, &drv_dur, slot_dur);
+            }
             if (ok && drv_dur > 0) dur = drv_dur;
             ALOGD("perform id=%d(%s) str=%d user_int=%d profile=%d(%s) -> rtp=%d amp=%.3f (%dmV mag=%d) dur=%dms ok=%d",
                   id, cat, strength, user_int, p, kProfileNames[p], rtp, amp,
@@ -1200,15 +1277,16 @@ static binder_status_t vib_onTransact(AIBinder* binder, transaction_code_t code,
         refresh_lm_strengths(touch_s, ring_s);
 
         if (timeout_ms > 0 && timeout_ms <= 35) {
-            // Short timed click -> crisp active-profile RTP (zero harsh square buzz!)
+            // Preserve the existing fixed-key one-shot route. IVibrator::on() carries no usage
+            // or originating app; other anonymous short clicks can use this route too.
             pthread_mutex_lock(&g_work_mu);
             cancel_worker_locked();
             pthread_mutex_unlock(&g_work_mu);
             TactileSlot sl = (timeout_ms <= 16) ? SLOT_KEY_LIGHT : (timeout_ms <= 25 ? SLOT_KEY_MED : SLOT_KEY_STRONG);
             int32_t rtp = slot_to_rtp(p, sl);
             int32_t sdur = slot_duration_ms(p, sl);
-            float amp = compute_hw_amp_for_slot(p, sl, touch_s, rel_amp);
-            bool ok = vf_perform_rtp(rtp, amp, nullptr, sdur);
+            float amp = 0.0f;
+            bool ok = vf_perform_key_rtp(rtp, touch_s, rel_amp, amp, nullptr, sdur);
             ALOGD("on(%dms) short user_int=%d profile=%d(%s) -> rtp=%d amp=%.3f (%dmV mag=%d) ok=%d",
                   timeout_ms, touch_s, p, kProfileNames[p], rtp, amp,
                   amp_to_hw_mv(amp), amp_to_hw_mag(amp), ok ? 1 : 0);
@@ -1568,7 +1646,7 @@ int main() {
 
     init_profile_from_persist();
     float hw_rail = read_hw_fifo_vmax_mv();
-    ALOGI("v4 anti-rattle proxy init: hw_fifo_vmax=%.0fmV", hw_rail);
+    ALOGI("v4.3 haptics proxy init: hw_fifo_vmax=%.0fmV", hw_rail);
     load_conf("/vendor/etc/xmvibproxy.conf");
 
     pthread_condattr_t cattr;

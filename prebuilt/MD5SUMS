@@ -4,9 +4,9 @@ f38c789f4cfdb3fb93860d1d8d1da53f  system/lib64/libNyako_hook_ltpofix.so
 b4eba74517c4f2134796b69f4ac64e5e  system/lib64/libNyako_hook_fcmsys.so
 ae3ded6df1ee905f1c44c2ca10f02c05  system/lib64/libNyako_hook_fcmbatt.so
 d0036036809d35551729b33a6ea2b17e  system/etc/mifod/fod-bridge.jar
-341c8df5d781afe685dc4600fcf3d771  vendor/bin/cos17_thermal_once
-a1b5c7249dc6c25bcf89f2e5018778fa  vendor/bin/cos17_dexopt_once
+e54066f86b669bb7dc0a33ad9f39961d  vendor/bin/cos17_thermal_once
+88fe75780aeb8efba83e9cdd68b3483d  vendor/bin/cos17_dexopt_once
 352ec60f7feaf1dd51fb23b6ce14de90  vendor/bin/cos17_memkiller_ctl
 c76c9a92d083ae1cfcfd3bf00c878a0d  vendor/bin/hdrpeakd
-a56c99ba9429a58db4e478e960fd4889  vendor/bin/hw/xmvibproxy
+14c29aaa8f006a35db82c8810b10a05a  vendor/bin/hw/xmvibproxy
 542f5c1057231d56f5c3cc666d3e62f2  vendor/bin/xtouch_tune

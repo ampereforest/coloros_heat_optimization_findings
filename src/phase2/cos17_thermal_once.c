@@ -27,7 +27,7 @@
 typedef int (*prop_set_fn)(const char* key, const char* value);
 typedef int (*prop_get_fn)(const char* key, char* value);
 
-#define HYGIENE_VER "94"
+#define HYGIENE_VER "95"
 #define GBOARD_IME "com.google.android.inputmethod.latin/com.google.android.inputmethod.latin.LatinIME"
 
 static void write_node(const char* path, const char* val) {
@@ -237,9 +237,12 @@ static void apply_volatile_ebpf_denylist(void) {
 }
 
 int main(void) {
-    /* 0. Apply rootless VM/KGSL idle efficiency + midas_ostats restriction + dada haptics rail (0 forks, 0 AVCs) */
-    write_node("/proc/sys/vm/swappiness", "30\n");
-    write_node("/proc/sys/vm/watermark_scale_factor", "40\n");
+    /* 0. Apply rootless anti-kill MGLRU/VM/KGSL efficiency + midas_ostats + dada haptics rail */
+    write_node("/sys/kernel/mm/lru_gen/min_ttl_ms", "0\n");
+    write_node("/proc/sys/vm/swappiness", "100\n");
+    write_node("/proc/sys/vm/page-cluster", "0\n");
+    write_node("/proc/sys/vm/vfs_cache_pressure", "50\n");
+    write_node("/proc/sys/vm/watermark_scale_factor", "50\n");
     write_node("/proc/sys/vm/stat_interval", "10\n");
     write_node("/proc/sys/vm/dirty_writeback_centisecs", "1500\n");
     write_node("/proc/sys/vm/dirty_expire_centisecs", "3000\n");
