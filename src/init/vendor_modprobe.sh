@@ -91,6 +91,28 @@ case "$(uname -r)" in
 
     wait $PID_A $PID_B $PID_C
 
+    # Boot ADSP AFTER Group A (haptics) + Group B (full audio/machine_dlkm) are loaded,
+    # and BEFORE vendor.all.modules.ready=1 so BOTH QSH sensorspd (102 sensors) and
+    # sun-asoc-snd (ALSA soundcard) initialize before sensors-hal & audio-hal start!
+    if [ -w /sys/kernel/boot_adsp/boot ]; then
+      echo 1 > /sys/kernel/boot_adsp/boot 2>/dev/null || true
+    fi
+    for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      if grep -q running /sys/class/remoteproc/remoteproc0/state 2>/dev/null; then break; fi
+      sleep 0.2
+    done
+
+    # Calibrate Xiaomi 15 (dada) LRA BEFORE vibratorfeature-hal-service & xmvibproxy start
+    if [ -d /sys/class/qcom-haptics ]; then
+      echo 8200 > /sys/class/qcom-haptics/fifo_vmax 2>/dev/null || true
+      echo 1700 > /sys/class/qcom-haptics/mi_f0_ctrl 2>/dev/null || true
+      for _n in fifo_vmax lra_frequency_hz lra_impedance mi_custom_vmax_ctrl mi_f0_ctrl mi_vmax_ctrl lra_calibration; do
+        [ -e "/sys/class/qcom-haptics/$_n" ] && chown system:system "/sys/class/qcom-haptics/$_n" 2>/dev/null || true
+      done
+      chmod 0644 /sys/class/qcom-haptics/fifo_vmax 2>/dev/null || true
+      chmod 0220 /sys/class/qcom-haptics/lra_calibration 2>/dev/null || true
+    fi
+
     # Oplus 0-NEON ColorOS 17 bridges
     insmod /vendor/etc/hans/oplus_hans.ko 2>/dev/null || true
     insmod /odm/lib/modules/oplus_network_vnet.ko 2>/dev/null || true

@@ -1,9 +1,13 @@
-// xmvibproxy_dada.cpp (v4.3) — Xiaomi 15 (dada) Haptics Proxy
-// Routes all 3 minimalist Settings Haptics Style stops onto Xiaomi's genuine factory-calibrated
-// AAC/RichTap /odm/firmware/*_P_RTP.bin waveforms with dynamic live /sys/class/qcom-haptics/fifo_vmax
-// calibration. Direct keyboard taps use a separate piecewise voltage curve. Other effects retain
-// the convex curve and calls retain the <= 4,350 mV anti-rattle envelope.
+// xmvibproxy_dada.cpp (v4.4) — Xiaomi 15 (dada) Haptics Proxy
+// Re-based on haptics_r2_v1 + cos17_dada_haptics_v1.40 tactile architecture:
+// Routes all 3 minimalist Settings Haptics Style stops onto Xiaomi's soft-onset, cushioned,
+// F0-compatible factory AAC/RichTap /odm/firmware/*_P_RTP.bin waveforms (88_launcherIconSelection,
+// 166_feedbackNeutral, 410_longpress, 202_BoundaryBottom, 162/163_GestureBack*, 210_FingerprintUnlock)
+// with dynamic live /sys/class/qcom-haptics/fifo_vmax calibration and a smooth convex keyboard
+// voltage curve (1,150 mV -> 2,685 mV -> 4,800 mV) strictly below the LRA metallic spring-ringing
+// ("eng!") threshold. Calls retain the <= 4,150-4,350 mV soft-attack/release anti-rattle envelope.
 //
+// Zero stale slider cache (live linearmotor + OplusPrebakedSegment strength on every request).
 // Zero background polling threads. Zero FF_GAIN writes during active playback (zero rc=-16 EBUSY).
 // Bounded boot-only checkService() discovery (zero waitForService SELinux AVCs).
 // Rebootless 3-preset switching via debug.dada.haptics.profile + cold-boot persistence via
@@ -191,7 +195,7 @@ static float clampf(float v, float lo, float hi) {
 // --- Active 3-Stop Tactile Profile (0=Clear & Rich, 1=Buzzy & Rich, 2=Buzzy & Clear) ---
 static constexpr const char* PROP_LIVE_PROFILE = "debug.dada.haptics.profile";
 static constexpr const char* PROP_PERSIST_PROFILE = "persist.vendor.audio.dada_haptics_profile";
-static const char* kProfileNames[3] = {"Crisp & Rich", "Smooth & Plush", "Tight & Snappy"};
+static const char* kProfileNames[3] = {"Soft & Punchy", "Velvet & Plush", "Crisp & Tight"};
 
 static std::atomic<int> g_profile{0};
 
@@ -237,23 +241,26 @@ enum TactileSlot : int {
 };
 
 static int slot_to_rtp(int profile, TactileSlot slot) {
-    // Genuine factory-calibrated AAC 0809 LRA waveforms in /odm/firmware/*_P_RTP.bin
-    // (zero-ringing, actively-braked hardware impulses — zero coarse synthetic buzzing!)
+    // Genuine factory-calibrated Xiaomi AAC/RichTap /odm/firmware/*_P_RTP.bin waveforms
+    // audited at 24 kHz for soft onset (1.0-2.2 ms), low off-resonance >250 Hz content,
+    // and full tactile body (zero metallic "eng!" LRA spring ring!):
     static const int kRtp[3][10] = {
-        // 0: Crisp & Rich (default) — flagship mechanical precision
-        //    KEY_L=181(signalKeyUnit) KEY_M=181 KEY_S=217(CameraShutter) NAV_P=201(BoundaryBounce)
-        //    NAV_R=163(GestureBackRelease) BTN=166(feedbackNeutral) SW=88(launcherIconSelection)
-        //    DET=178(signalClockUnit) CALL=210(170.6Hz F0 factory beat) HEAVY=5(heavyClick)
-        {181, 181, 217, 201, 163, 166,  88, 178, 210,   5},
-        // 1: Smooth & Plush — velvety rounded tactile body (zero harsh overdrive!)
-        //    KEY_L=406(answer2) KEY_M=4(pop) KEY_S=3(thud) NAV_P=162(GestureBackPull)
-        //    NAV_R=163(GestureBackRelease) BTN=4(pop) SW=188(signalTab)
-        //    DET=183(signalList) CALL=210(170.6Hz F0 factory beat) HEAVY=410(longpress)
-        {406,   4,   3, 162, 163,   4, 188, 183, 210, 410},
-        // 2: Tight & Snappy — ultra-brief 7..13 ms whisper-snappy micro-clicks (zero double-buzz!)
-        //    KEY_L=84(uninstallDialog 7.6ms) KEY_M=91(newIconFolder 8ms) KEY_S=86(lockscreenCam 9.7ms)
-        //    NAV_P=84 NAV_R=91 BTN=86 SW=5(heavyClick 11.4ms) DET=84 CALL=410(longpress 21ms) HEAVY=217(CameraShutter)
-        { 84,  91,  86,  84,  91,  86,   5,  84, 410, 217},
+        // 0: Soft & Punchy (default — r2_v1 + v1.40 plush-yet-solid character)
+        //    KEY_L=166(feedbackNeutral 14.3ms 2.1ms onset) KEY_M=88(launcherIconSelection 15.2ms 105Hz RMS=73.9)
+        //    KEY_S=410(longpress 21.3ms 120Hz 3.9%>250Hz) NAV_P=162(GestureBackPull 95Hz)
+        //    NAV_R=163(GestureBackRelease 100Hz) BTN=166(feedbackNeutral) SW=88(launcherIconSelection)
+        //    DET=178(signalClockUnit gentle micro-tick) CALL=210(FingerprintUnlock <=4150mV) HEAVY=410(longpress)
+        {166,  88, 410, 162, 163, 166,  88, 178, 210, 410},
+        // 1: Velvet & Plush — extra-cushioned rounded body (zero harshness)
+        //    KEY_L=88(launcherIconSelection) KEY_M=202(BoundaryBottom 22.5ms 115Hz 3.9%>250Hz)
+        //    KEY_S=163(GestureBackRelease 100Hz) NAV_P=162 NAV_R=163 BTN=88 SW=188(signalTab 105Hz)
+        //    DET=183(signalList) CALL=210(<=4350mV) HEAVY=408(dislike 25.8ms 90Hz 0.6%>250Hz)
+        { 88, 202, 163, 162, 163,  88, 188, 183, 210, 408},
+        // 2: Crisp & Tight — shorter cushioned clicks, strictly below metallic ring voltage
+        //    KEY_L=178(signalClockUnit 12.2ms) KEY_M=166(feedbackNeutral 14.3ms 2.1ms onset)
+        //    KEY_S=88(launcherIconSelection 15.2ms) NAV_P=166 NAV_R=88 BTN=166 SW=410
+        //    DET=178 CALL=410(<=3900mV) HEAVY=410
+        {178, 166,  88, 166,  88, 166, 410, 178, 410, 410},
     };
     int p = (profile < 0 || profile > 2) ? 0 : profile;
     return kRtp[p][static_cast<int>(slot)];
@@ -261,12 +268,12 @@ static int slot_to_rtp(int profile, TactileSlot slot) {
 
 static int slot_duration_ms(int profile, TactileSlot slot) {
     static const int kDur[3][10] = {
-        // 0: Crisp & Rich (exact byte_len / 24 B/ms of factory RTPs)
-        {13, 13, 13, 14, 23, 14, 15, 12, 26, 12},
-        // 1: Smooth & Plush
-        {14, 16, 22, 31, 23, 16, 25, 12, 26, 21},
-        // 2: Tight & Snappy
-        { 8,  8, 10,  8,  8, 10, 12,  8, 21, 13},
+        // 0: Soft & Punchy (exact ceil(byte_len / 24 B/ms) of factory RTPs)
+        {15, 16, 22, 31, 24, 15, 16, 13, 27, 22},
+        // 1: Velvet & Plush
+        {16, 23, 24, 31, 24, 16, 26, 12, 27, 26},
+        // 2: Crisp & Tight
+        {13, 15, 16, 15, 16, 15, 22, 13, 22, 22},
     };
     int p = (profile < 0 || profile > 2) ? 0 : profile;
     return kDur[p][static_cast<int>(slot)];
@@ -313,29 +320,31 @@ static float mv_to_hw_amp(float target_mv) {
     return clampf((mag - 3071.0f) / 29696.0f, 0.05f, 0.85f);
 }
 
-static constexpr int32_t kKeyMaxMv = 8200;
+// Soft, cushioned, punchy keyboard curve (v4.4): strictly below Xiaomi 15's LRA metallic
+// spring-ringing ("eng!") threshold (~5.2V+) while preserving crisp, weighty tactile presence:
+//   Min  ( 300 /   0%): 1,150 mV (whisper-soft, feather-light)
+//   Low  ( 600 /  14%): 1,470 mV (gentle quiet typing)
+//   Mid  (1350 /  50%): 2,685 mV (balanced, cushioned everyday punch)
+//   Def  (1800 /  71%): 3,545 mV (plush, solid flagship weight)
+//   High (1950 /  79%): 3,850 mV (firm & decisive, zero metallic ring)
+//   Max  (2400 / 100%): 4,800 mV (authoritative punch, zero spring buzz!)
+static constexpr int32_t kKeyMinMv = 1150;
+static constexpr int32_t kKeyMaxMv = 4800;
 
-static int32_t key_mv_from_user_strength(int32_t user_strength) {
-    constexpr int32_t kLow = 300, kMid = 1350, kHigh = 2400;
-    constexpr int32_t kLowMv = 2000, kMidMv = 6150;
-    if (user_strength <= kLow) return kLowMv;
-    if (user_strength >= kHigh) return kKeyMaxMv;
-
-    // Clamp inputs before arithmetic: even the largest product is only 1050 * 4150.
-    if (user_strength <= kMid) {
-        return kLowMv + (user_strength - kLow) * (kMidMv - kLowMv) / (kMid - kLow);
-    }
-    return kMidMv + (user_strength - kMid) * (kKeyMaxMv - kMidMv) / (kHigh - kMid);
+static float key_mv_from_user_strength(int32_t user_strength) {
+    if (user_strength <= 300) return static_cast<float>(kKeyMinMv);
+    if (user_strength >= 2400) return static_cast<float>(kKeyMaxMv);
+    float u = clampf(static_cast<float>(user_strength - 300) / 2100.0f, 0.0f, 1.0f);
+    return static_cast<float>(kKeyMinMv) + static_cast<float>(kKeyMaxMv - kKeyMinMv) * powf(u, 1.25f);
 }
 
 static float key_mv_to_hw_amp(float target_mv, int32_t rail_mv) {
     // rail_mv is the validated, positive FIFO rail readback (or the 8200 mV default).
-    const float max_mv = rail_mv < kKeyMaxMv ? rail_mv : kKeyMaxMv;
-    const int32_t mv = static_cast<int32_t>(clampf(target_mv, 0.0f, max_mv));
-    // The HAL truncates magnitude, then the driver truncates (magnitude * rail) / 32767.
-    // Choose the first magnitude that reaches mv, then invert inside that magnitude's bin.
+    const float max_mv = static_cast<float>(rail_mv < kKeyMaxMv ? rail_mv : kKeyMaxMv);
+    const int32_t mv = static_cast<int32_t>(lroundf(clampf(target_mv, static_cast<float>(kKeyMinMv), max_mv)));
+    // Invert vibratorfeature's magnitude = amp * 29696 + 3071 and driver's (mag * rail) / 32767.
     const int32_t mag = static_cast<int32_t>((static_cast<int64_t>(mv) * 32767 + rail_mv - 1) / rail_mv);
-    return clampf((mag + 0.25f - 3071.0f) / 29696.0f, 0.05f, 1.0f);
+    return clampf((mag + 0.25f - 3071.0f) / 29696.0f, 0.05f, 0.72f);
 }
 
 // Perceptual convex intensity curve across ColorOS Haptic intensity (300..2400):
@@ -363,37 +372,37 @@ static float profile_voltage_mult(int profile) {
 // Per-slot relative tactile hierarchy (keyboard, nav gestures, UI controls & anti-rattle calls)
 static float slot_voltage_mult(TactileSlot slot) {
     static const float kSlot[10] = {
-        1.14f,  // SLOT_KEY_LIGHT  (v4.2 boosted crisp Gboard key tap: up to 5,800 mV)
-        1.22f,  // SLOT_KEY_MED    (v4.2 boosted balanced flagship key: up to 6,200 mV)
-        1.28f,  // SLOT_KEY_STRONG (v4.2 boosted backspace/enter: up to 6,400 mV)
-        0.62f,  // SLOT_NAV_PULL   (gentle velvety edge pull)
-        0.70f,  // SLOT_NAV_REL    (smooth crisp back/home release)
-        0.86f,  // SLOT_UI_BTN
+        0.84f,  // SLOT_KEY_LIGHT  (v4.4 cushioned light key, <= 4,400 mV)
+        0.92f,  // SLOT_KEY_MED    (v4.4 plush solid flagship key, <= 4,800 mV)
+        0.96f,  // SLOT_KEY_STRONG (v4.4 weighted backspace/enter, <= 4,800 mV)
+        0.64f,  // SLOT_NAV_PULL   (gentle velvety edge pull)
+        0.72f,  // SLOT_NAV_REL    (smooth crisp back/home release)
+        0.88f,  // SLOT_UI_BTN
         0.92f,  // SLOT_UI_SW
-        0.68f,  // SLOT_UI_DET     (ultra-fine slider/picker ticks)
+        0.66f,  // SLOT_UI_DET     (ultra-fine slider/picker ticks)
         0.82f,  // SLOT_CALL_BEAT  (rich, clean non-rattling incoming call — unchanged)
-        0.96f,  // SLOT_HEAVY
+        0.94f,  // SLOT_HEAVY
     };
     return kSlot[static_cast<int>(slot)];
 }
 
 static float compute_hw_amp_for_slot(int profile, TactileSlot slot, int32_t user_strength,
                                      float rel_mult = 1.0f) {
-    float max_cap = 4600.0f;
+    float max_cap = 4500.0f;
     switch (slot) {
-        case SLOT_KEY_LIGHT:  max_cap = 5800.0f; break;
-        case SLOT_KEY_MED:    max_cap = 6200.0f; break;
-        case SLOT_KEY_STRONG: max_cap = 6400.0f; break;
+        case SLOT_KEY_LIGHT:  max_cap = 4400.0f; break;
+        case SLOT_KEY_MED:    max_cap = 4800.0f; break;
+        case SLOT_KEY_STRONG: max_cap = 4800.0f; break;
         case SLOT_NAV_PULL:   max_cap = (profile == 2) ? 3150.0f : 3400.0f; break;
         case SLOT_NAV_REL:    max_cap = (profile == 2) ? 3450.0f : 3750.0f; break;
-        case SLOT_UI_BTN:     max_cap = 4400.0f; break;
+        case SLOT_UI_BTN:     max_cap = 4500.0f; break;
         case SLOT_UI_SW:      max_cap = 4600.0f; break;
-        case SLOT_UI_DET:     max_cap = 3500.0f; break;
+        case SLOT_UI_DET:     max_cap = 3400.0f; break;
         // Incoming call / ringtone strict anti-rattle ceiling (<= 4,350 mV prevents AAC 8151 end-stop clipping!)
         case SLOT_CALL_BEAT:
             max_cap = (profile == 1) ? 4350.0f : ((profile == 2) ? 3900.0f : 4150.0f);
             break;
-        case SLOT_HEAVY:      max_cap = 4800.0f; break;
+        case SLOT_HEAVY:      max_cap = 4700.0f; break;
     }
     float mv = base_mv_from_user_strength(user_strength) *
                profile_voltage_mult(profile) *
@@ -581,14 +590,14 @@ static bool vf_perform_rtp(int32_t rtp_id, float level, int32_t* out_dur_ms = nu
         if (out_p) B.parcel_delete(out_p);
     }
 
-    // 3. Zero carry-over guarantee (v4.3): immediately clear the elevated SLOT_KEY_* amplitude
-    // latch back to safe neutral baseline (0.45f, ~4,110 mV <= call cap) on BOTH success and
-    // error paths so boosted key gain can NEVER leak into any subsequent UI or call vibration.
+    // 3. Zero carry-over guarantee (v4.4): immediately clear the SLOT_KEY_* amplitude
+    // latch back to safe neutral baseline (0.30f, ~3,000 mV <= call cap) on BOTH success and
+    // error paths so key gain can NEVER leak into any subsequent UI or call vibration.
     if (is_key && key_amp_ready && !vf_dead) {
         AParcel* in_r = nullptr;
         AParcel* out_r = nullptr;
         if (B.prepareTransaction(vf, &in_r) == STATUS_OK) {
-            if (B.parcel_writeFloat(in_r, 0.45f) == STATUS_OK) {
+            if (B.parcel_writeFloat(in_r, 0.30f) == STATUS_OK) {
                 binder_status_t rst = B.transact(vf, 6 /* setAmplitude */, &in_r, &out_r, 0);
                 if (rst == STATUS_DEAD_OBJECT) reset_vf_locked();
             } else {
@@ -602,9 +611,11 @@ static bool vf_perform_rtp(int32_t rtp_id, float level, int32_t* out_dur_ms = nu
 }
 
 static bool vf_perform_key_rtp(int32_t rtp_id, int32_t user_strength, float rel_amp,
-                               float& applied_amp, int32_t* out_dur_ms, int32_t protect_tail_ms) {
-    // The curve defines full-strength keyboard taps. Keep the request's relative attenuation.
-    const float target_mv = key_mv_from_user_strength(user_strength) * rel_amp;
+                               float& applied_amp, int32_t* out_dur_ms, int32_t protect_tail_ms,
+                               int profile = 0, TactileSlot slot = SLOT_KEY_MED) {
+    float slot_mult = (slot == SLOT_KEY_LIGHT) ? 0.90f : ((slot == SLOT_KEY_STRONG) ? 1.06f : 1.00f);
+    const float target_mv = key_mv_from_user_strength(user_strength) *
+                            profile_voltage_mult(profile) * slot_mult * rel_amp;
     return vf_perform_rtp(rtp_id, target_mv, out_dur_ms, protect_tail_ms,
                           RtpLevel::KeyTargetMv, &applied_amp);
 }
@@ -1204,7 +1215,7 @@ static bool handle_perform_intercept(int32_t id, int32_t strength, AIBinder* cb,
             float amp = 0.0f;
             bool ok;
             if (slot == SLOT_KEY_LIGHT || slot == SLOT_KEY_MED || slot == SLOT_KEY_STRONG) {
-                ok = vf_perform_key_rtp(rtp, user_int, rel, amp, &drv_dur, slot_dur);
+                ok = vf_perform_key_rtp(rtp, user_int, rel, amp, &drv_dur, slot_dur, p, slot);
             } else {
                 amp = compute_hw_amp_for_slot(p, slot, user_int, rel);
                 ok = vf_perform_rtp(rtp, amp, &drv_dur, slot_dur);
@@ -1286,7 +1297,7 @@ static binder_status_t vib_onTransact(AIBinder* binder, transaction_code_t code,
             int32_t rtp = slot_to_rtp(p, sl);
             int32_t sdur = slot_duration_ms(p, sl);
             float amp = 0.0f;
-            bool ok = vf_perform_key_rtp(rtp, touch_s, rel_amp, amp, nullptr, sdur);
+            bool ok = vf_perform_key_rtp(rtp, touch_s, rel_amp, amp, nullptr, sdur, p, sl);
             ALOGD("on(%dms) short user_int=%d profile=%d(%s) -> rtp=%d amp=%.3f (%dmV mag=%d) ok=%d",
                   timeout_ms, touch_s, p, kProfileNames[p], rtp, amp,
                   amp_to_hw_mv(amp), amp_to_hw_mag(amp), ok ? 1 : 0);
@@ -1646,7 +1657,7 @@ int main() {
 
     init_profile_from_persist();
     float hw_rail = read_hw_fifo_vmax_mv();
-    ALOGI("v4.3 haptics proxy init: hw_fifo_vmax=%.0fmV", hw_rail);
+    ALOGI("v4.4 haptics proxy init: hw_fifo_vmax=%.0fmV", hw_rail);
     load_conf("/vendor/etc/xmvibproxy.conf");
 
     pthread_condattr_t cattr;

@@ -48,6 +48,7 @@ on post-fs-data
 
 on property:vendor.all.modules.ready=1
     # Native 6.12.120 rootless hardware readiness (works identically on BakaSU & Clean-DroidSpaces)
+    write /sys/kernel/boot_adsp/boot 1
     write /sys/bus/platform/devices/a600000.ssusb/mode peripheral
     write /sys/kernel/cnss/fs_ready 1
     chown bluetooth bluetooth /dev/ttyHS0
