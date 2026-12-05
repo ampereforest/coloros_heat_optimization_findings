@@ -1,0 +1,17 @@
+;; v9.2: cos17_thermal_once v96b (domain cos17_memkiller) additions for system/etc/selinux/plat_sepolicy.cil.
+;; Append next to the existing cos17_memkiller rules, and to the full debug copy
+;; system_ext/etc/selinux/plat_sepolicy_debug.cil if your build ships one.
+;; - IVibrator find/call: one native boot tick (perform(CLICK, LIGHT), 53 ms) replaces the 6.6 driver's boot
+;;   LRA calibration buzz, which the 6.12 qcom-hv-haptics port doesn't have.
+;; - cpufreq writes: hold the early-boot efficiency knee until sys.user.0.ce_available, then restore full range.
+;; Gate: secilc -N rc 0. The neverallow-checking compile shows exactly ONE new pair:
+;;   hal_vibrator.te:6 (neverallow base_typeattr_* hal_vibrator_service (service_manager (find)))
+;;   hit by the first rule below. Account for it in NEW_PAIRS.
+;; Do NOT add cos17_memkiller to hal_vibrator_client / halclientdomain instead. Done at runtime through
+;; KernelSU this broke QSH sensor discovery on the next boot.
+(allow cos17_memkiller hal_vibrator_service (service_manager (find)))
+(allow cos17_memkiller hal_vibrator_server (binder (call transfer)))
+(allow cos17_memkiller hal_vibrator_server (fd (use)))
+(allow cos17_memkiller sysfs (dir (search)))
+(allow cos17_memkiller sysfs_devices_system_cpu (dir (search)))
+(allow cos17_memkiller sysfs_devices_system_cpu (file (open write getattr)))

@@ -1,17 +1,26 @@
-# Patch: Lower vm.watermark_scale_factor (65 -> 20) to Eliminate kswapd0 Thrashing
-# Target Base Port: ColorOS 17 V6 CN (PLZ110_17.0.0.107(CN01), OnePlus 15T base) ported to Xiaomi 15 (dada, SM8750) / Stock HyperOS OS4.0.0.11 vendor base
+# Patch: Route the 12 GB dada (RamSizeGB=11) into the 12 GB branch so watermark_scale_factor stays at 68
+# Target Base Port: ColorOS 17 V6 CN (PLZ110_17.0.1.200(CN01)) ported to Xiaomi 15 (dada, SM8750) / HyperOS OS4.0.0.11 vendor base
 # Target Path: /vendor/bin/init.kernel.post_boot-memory.sh
-# Notes: Reduces WatermarkScale from 65 to 20 in post_boot memory setup so kswapd0 does not burn continuous CPU reclaiming pages when >6 GB RAM is free (kswapd0 CPU: 20.72s -> 0.00s).
+# Supersedes (v9.2): the older "WatermarkScale 65 -> 20" patch in this file.
+# Why: MemTotal on dada is 11.30 GB (12 GB part minus carve-outs), so RamSizeGB = 11 and the stock script
+#   takes the 8 GB branch, which writes watermark_scale_factor (65 stock, 20 with the old patch). That
+#   overrides the AOSP extra_free_kbytes.sh value (68). With wsf 20 the boot watermarks sit only 22/44 MB
+#   above min, and the boot + unlock burst stalls in direct reclaim: allocstall_normal 610 @158 s.
+#   With this patch: wsf 68 holds, allocstall_normal 0 until 57 s and 4 @59 s on the same cold-boot test.
+# Note: writes to /proc/sys/vm/watermark_scale_factor from vendor_init rc files are SELinux-denied
+#   (proc_watermark_scale_factor), so an rc "write" cannot override this script. Patch the script.
 # Apply: patch -p1 < vendor_post_boot_memory_watermark.patch
 #
 --- a/vendor/bin/init.kernel.post_boot-memory.sh
 +++ b/vendor/bin/init.kernel.post_boot-memory.sh
-@@ -145,7 +145,7 @@
- 	elif [ $RamSizeGB -ge 8 ]; then
- 		# 8GB
+@@ -139,7 +139,9 @@
+ 	MemTotal=${MemTotalStr:16:8}
+ 	let RamSizeGB="( $MemTotal / 1048576 ) + 1"
+     # Set the min_free_kbytes to standard kernel value
+-	if [ $RamSizeGB -ge 12 ]; then
++	# v9.2 dada: MemTotal 11.30 GB (12 GB part minus carve-outs) gives RamSizeGB=11, which fell into the 8 GB
++	# branch and forced watermark_scale_factor=20 over the AOSP extra_free_kbytes value (68). Treat >=11 as 12 GB.
++	if [ $RamSizeGB -ge 11 ]; then
+ 		# 12GB, 16GB
  		MinFreeKbytes=11584
--		WatermarkScale=65
-+		WatermarkScale=20
- 		echo $WatermarkScale > /proc/sys/vm/watermark_scale_factor
- 
- 	elif [ $RamSizeGB -ge 4 ]; then
+ 	elif [ $RamSizeGB -ge 8 ]; then

@@ -6,7 +6,7 @@ f38c789f4cfdb3fb93860d1d8d1da53f  system/lib64/libNyako_hook_ltpofix.so
 8da86b168a45c0b86fbcec32ab0f2df3  system/lib64/overlay.so
 88fe75780aeb8efba83e9cdd68b3483d  vendor/bin/cos17_dexopt_once
 352ec60f7feaf1dd51fb23b6ce14de90  vendor/bin/cos17_memkiller_ctl
-e54066f86b669bb7dc0a33ad9f39961d  vendor/bin/cos17_thermal_once
+27875df13096ebb782b10580c677441d  vendor/bin/cos17_thermal_once
 c76c9a92d083ae1cfcfd3bf00c878a0d  vendor/bin/hdrpeakd
 d333fc528b21f2bdadda3f233cec72ee  vendor/bin/hw/xmvibproxy
 542f5c1057231d56f5c3cc666d3e62f2  vendor/bin/xtouch_tune

@@ -59,7 +59,7 @@ See [`docs/ROOT-CAUSES.md`](docs/ROOT-CAUSES.md#9-v90-plz110_1701200cn01-art-boo
 | **Post-Unlock Zygote `Slow operation` Fork Stalls** | `122` stalls (`2.3–2.6 s` each) | **`0` stalls** (`nyako_avc = 0`, `64/64` RX pool free) | **`-100%`** |
 | **`SurfaceFlinger` Doze / AOD / 60 Hz `SIGABRT` Soft Reboots** | Deterministic crash on Doze/60 Hz | **`0` restarts** (`10/10` AOD + `5/5` torture + `3/3` reboots) | **`-100%`** |
 | **Rootless Deep-Doze FCM Push Wake (Force-Stopped App)** | Blocked / delayed by CN GMS & Hans | **`+3 ms` flag rewrite / `+18 ms` cold wake** (`:5228 ESTAB`) | **Zero-delay** |
-| **`kswapd0` Reclaim Thrashing (`swappiness=60`, `wsf=20`)** | `20.72 s` / `1.74M` boot swap-outs (`swappiness=100`) | **`0` ticks settled** (`pgscan=0`, `pswpout=0`) | **`-100%`** |
+| **`kswapd0` Reclaim Thrashing (`swappiness=60`, `wsf=20`; superseded in v9.2 by wsf 68, see [`docs/V92-FINDINGS.md`](docs/V92-FINDINGS.md))** | `20.72 s` / `1.74M` boot swap-outs (`swappiness=100`) | **`0` ticks settled** (`pgscan=0`, `pswpout=0`) | **`-100%`** |
 | **240s 120 Hz Light Usage — `CPU0` `NET_RX` Softirqs** | `8,102` (`rmnet=3d`, `rmnet_ipa0=02/00`) | **`798`** (`rps_cpus=3c` on `rmnet_ipa0`/`rmnet_data`/`rndis0`/`wlan*`) | **`-90.2%`** |
 | **`oplus-color-mode-sync` (70-min settled)** | `8,854` jiffies (`2 Hz` fork) | **`0` jiffies** (kernel futex sleep) | **`-100%`** |
 | **`libcameraopt.so` SELinux AVCs (30 min)** | `21,163+` denials | **`0` denials** (`0` `audit_lost`) | **`-100%`** |
@@ -78,6 +78,7 @@ Full raw tables and measurement methodology are documented in [`docs/BENCHMARKS-
 ├── README.md
 ├── docs/
 │   ├── ROOT-CAUSES.md                         # Forensic analysis of all categories + Thermal Boomerang pitfalls
+│   ├── V92-FINDINGS.md                        # v9.2: wsf 68 fix, boot knee + tick, QSH sensor recovery, DCC tombstone, perf HAL, 90 W battery-keyed thermal
 │   ├── BENCHMARKS-AND-TELEMETRY.md            # Complete BEFORE vs. AFTER telemetry (Pass 1–3 & v7.1 -> v7.3.1)
 │   └── KERNEL-GKI-TWEAKS.md                   # android15-6.6 KMI-safe power tweaks & runtime verification guide
 ├── prebuilt/                                  # Ready-to-deploy 16 KiB-aligned ARM64 binaries & Nyako hooks (see prebuilt/README.md)
@@ -90,11 +91,12 @@ Full raw tables and measurement methodology are documented in [`docs/BENCHMARKS-
 │   ├── 01-thermal-perf/                       # PerfBreak neutralization, v7.3.1 perfboostsconfig, perfconfigstore, sys_thermal_config, thermallevel_to_fps
 │   ├── 02-display-ltpo-cwb/                   # CWB 1000ms throttle, ALS always-on off, UniRender off, ltpo_overlay.rc, hdrblfollow.rc disable
 │   ├── 03-telephony-wifi-rps/                 # 4G/5G Fast Dormancy (0x1AA708), 31-domain CN hosts sinkhole, netd.rc, init.oplus.debug.rc, midasd/ostats*/odm/wpa_supplicant RCs, build.prop hygiene, WCNSS_qcom_cfg, complete SELinux CIL/contexts/nyako patches
-│   ├── 04-memory-vm-props/                    # post_boot WatermarkScale=20, complete system & vendor build.prop patches
+│   ├── 04-memory-vm-props/                    # post_boot RamSizeGB>=11 -> 12 GB branch (wsf 68, v9.2), complete system & vendor build.prop patches
 │   ├── 05-kernel-gki-defconfig/               # thermal-efficiency.fragment, GitHub Action, build.yml hook patch
-│   └── 06-stability-fcm-ims/                  # v7.3.1 QtiImsExtConnector.smali, MiFodBridge.smali, dual cn.google.services removals, DeviceIdle GMS whitelist
+│   ├── 06-stability-fcm-ims/                  # v7.3.1 QtiImsExtConnector.smali, MiFodBridge.smali, dual cn.google.services removals, DeviceIdle GMS whitelist
+│   └── 07-v92-boot-stability/                 # v9.2 DCC rc ro.debuggable gate, cos17_thermal_once v96b CIL, OPlus perf HAL vendor CIL
 ├── src/
-│   ├── daemons/                               # cos17_thermal_once.c (v8), cos17_dexopt_once.c (v2), cos17_memkiller_ctl.c, hdrpeakd.cpp, xtouch_tune.c, build_ndk.sh
+│   ├── daemons/                               # cos17_thermal_once.c (v96b), cos17_dexopt_once.c (v2), cos17_memkiller_ctl.c, hdrpeakd.cpp, xtouch_tune.c, build_ndk.sh
 │   ├── fcm/                                   # fcm_plugin.cpp, java/com/nyako/fcm/FcmHooks.java, build_fcm.sh
 │   ├── haptics/                               # xmvibproxy_v2.cpp
 │   ├── init/                                  # init.cos17_dada_perf.rc, cos17_daemons.rc (swappiness 60), cos17_dexopt.rc, hdrpeak.rc, ltpo_overlay.rc
@@ -108,6 +110,8 @@ Full raw tables and measurement methodology are documented in [`docs/BENCHMARKS-
     ├── patch_libopex.py                       # Offset-verified ELF patcher: libopex.so static opex bypass
     ├── patch_pass2_culprits.py                # Offset-verified ELF patcher: libcameraopt, citsensorservice, libatlasservice, horae
     ├── patch_sensors_qsh_cct.py               # Offset-verified ELF patcher: sensors.qsh.so 0x1fa2672 -> 0x1fa2692
+    ├── patch_sensors_qsh_abort.py             # v9.2 md5-guarded 4-byte patch: QSH aborts on SEE attribute timeout (102/102 sensors every boot)
+    ├── patch_mi_thermald_battery_sensor.py    # v9.2 decrypt/patch/encrypt odm thermal-*.conf: charge limiter keyed on battery temp
     └── patch_surfaceflinger_renderintent.py   # Offset-verified ELF patcher: SurfaceFlinger RenderIntent translation
 ```
 
@@ -170,7 +174,12 @@ patch -p1 < patches/04-memory-vm-props/vendor_build_prop_thermal_hygiene.patch
 patch -p1 < patches/06-stability-fcm-ims/my_product_cn_gms_features.patch
 patch -p1 < patches/06-stability-fcm-ims/odm_gnss_bds_preference.patch
 patch -p1 < patches/06-stability-fcm-ims/my_region_deviceidle_whitelist.patch
+
+# 07 — v9.2 boot stability (stops the per-boot init SIGABRT tombstone from the QTI DCC rc)
+patch -p1 < patches/07-v92-boot-stability/vendor_trace_debug_sun_rc.patch
 ```
+
+v9.2 SELinux: merge [`patches/07-v92-boot-stability/plat_sepolicy_cos17_thermal_once_v96b.cil`](patches/07-v92-boot-stability/plat_sepolicy_cos17_thermal_once_v96b.cil) into `plat_sepolicy.cil` (and `plat_sepolicy_debug.cil`), and [`vendor_sepolicy_oplus_performance_hal.cil`](patches/07-v92-boot-stability/vendor_sepolicy_oplus_performance_hal.cil) into `vendor_sepolicy.cil`. Then rebuild `odm/etc/selinux/precompiled_sepolicy`. With `secilc -N` expect rc 0 and exactly **one** new neverallow pair (`hal_vibrator.te:6`, from the `hal_vibrator_service find` rule). Keep the system and odm `plat_sepolicy_and_mapping.sha256` sidecars equal: init compares the two strings, and if they differ it recompiles the policy at boot.
 
 For `product/framework/ims-ext-common.jar` (`patches/06-stability-fcm-ims/product_ims_ext_common_qti_connector.smali.patch`), disassemble via `baksmali`, apply the smali patch, reassemble with `smali a -a 28`, repack 4-byte aligned `ZIP_STORED`, and **remove the 6 stale `product/framework/oat/{arm,arm64}/ims-ext-common.{odex,vdex,fsv_meta}` files** (see [`patches/06-stability-fcm-ims/stability_fcm_ims_notes.md`](patches/06-stability-fcm-ims/stability_fcm_ims_notes.md)). For `system/etc/mifod/fod-bridge.jar`, either drop in `prebuilt/system/etc/mifod/fod-bridge.jar` or apply `patches/06-stability-fcm-ims/system_fod_bridge_smali.patch`.
 
@@ -201,6 +210,10 @@ python3 scripts/patch_surfaceflinger_renderintent.py -i system/bin/surfaceflinge
 python3 scripts/patch_color_mode_sync.py             -i odm/bin/hw/oplus-color-mode-sync -o out/oplus-color-mode-sync
 python3 scripts/patch_sensors_qsh_cct.py             -i vendor/lib64/sensors.qsh.so -o out/sensors.qsh.so
 python3 scripts/patch_libopex.py                     -i system_ext/lib64/libopex.so -o out/libopex.so
+
+# v9.2 (positional args, md5-guarded; refuse anything but the known stock input)
+python3 scripts/patch_sensors_qsh_abort.py           vendor/lib64/sensors.qsh.so out/sensors.qsh.so
+python3 scripts/patch_mi_thermald_battery_sensor.py  odm/etc out/odm_etc   # needs the openssl CLI; writes the 83 changed confs
 
 # Two-step libnyako_core.so pipeline (already baked into prebuilt/system/lib64/libnyako_core.so):
 ANDROID_NDK_HOME=/path/to/android-ndk-r29 \
@@ -301,5 +314,18 @@ All custom C/C++/Java sources, Python patch scripts, init files, and documentati
 ### v9.0 Batch-14 Refinements (`PLZ110_17.0.1.200(CN01)` + Permanent Native `6.12.120-android16`)
 - **Haptics v4.3 Zero Carry-Over (`src/haptics/xmvibproxy_dada.cpp`):** Per-event `SLOT_KEY_*` voltage curve (`50%` slider -> `6,150 mV` PMIC `0x7b`, `100%` slider -> `8,200 mV` PMIC `0xa4`, `10/10` rapid Gboard taps with `0` `rc=-16` EBUSY faults) with immediate post-`perform()` neutral amplitude latch reset (`0.45f`) on both success and error paths so elevated key gain never carries over to UI or incoming-call (`<= 4,350 mV`) vibrations.
 - **Exponential `STREAM_MUSIC` Speaker Curve (`scripts/build_exp_music_curve.py` -> `/odm/etc/audio_policy_engine_stream_volumes_mi.xml`):** 100-point C1-convex exponential curve starting at `x=1` so index `0` (`0%`) triggers native `VOLUME_MIN_DB` (`-758.00 dB`, `0.000000` gain true mute), `1%` sits at `-68.50 dB` (gentle whisper), `10%` at `-56.77 dB`, `50%` at `-27.90 dB`, `70%` at `-19.39 dB`, and `100%` at `-0.30 dB` (all 17 `STREAM_RING` steps untouched).
-- **Anti-Kill RAM & Unlock Efficiency (`init.cos17_dada_perf.rc`, `cos17_thermal_once` v15, `cos17_dexopt_once` v6):** MGLRU `min_ttl_ms = 0`, `vm.swappiness = 100`, `vm.page-cluster = 0`, `vm.vfs_cache_pressure = 50`, `vm.watermark_scale_factor = 50`, `zram0` `zstd` secondary recompression (`CONFIG_ZRAM_MULTI_COMP=y`), efficiency-only touch/powerkey WALT boost (`policy6=0`), `uclamp.min 3/3/2` (`SystemUI` P95 `24 -> 19 ms`, P99 `48 -> 42 ms`, `Launcher` jank `4.30% -> 2.97%`), and `speed` AOT for `com.android.camera` & `com.coloros.gallery3d` (`DEXOPT_VER=92`, `HYGIENE_VER=95`).
+- **Anti-Kill RAM & Unlock Efficiency (`init.cos17_dada_perf.rc`, `cos17_thermal_once` v15, `cos17_dexopt_once` v6):** MGLRU `min_ttl_ms = 0`, `vm.swappiness = 100`, `vm.page-cluster = 0`, `vm.vfs_cache_pressure = 50`, `vm.watermark_scale_factor = 50` (**v9.2 correction:** this `vendor_init` write is SELinux-denied and never applied; wsf is now set by the patched `post_boot-memory.sh`, see [`docs/V92-FINDINGS.md`](docs/V92-FINDINGS.md)), `zram0` `zstd` secondary recompression (`CONFIG_ZRAM_MULTI_COMP=y`), efficiency-only touch/powerkey WALT boost (`policy6=0`), `uclamp.min 3/3/2` (`SystemUI` P95 `24 -> 19 ms`, P99 `48 -> 42 ms`, `Launcher` jank `4.30% -> 2.97%`), and `speed` AOT for `com.android.camera` & `com.coloros.gallery3d` (`DEXOPT_VER=92`, `HYGIENE_VER=95`).
 - **Native Rootless `6.12.120-android16` ROM Integration (`src/init/vendor_modprobe.sh` + `init.cos17_dada_perf.rc`):** Supplier-first parallel `vendor_dlkm` / `system_dlkm` module loading, `0`-NEON `oplus_hans.ko` & `oplus_network_vnet.ko` bridges, and native `card_state`/`ttyHS0`/`cnss`/`ssusb`/`qcom-haptics` readiness baked directly into `super.img` for both `BakaSU` and `Clean-DroidSpaces` kernels.
+
+## v9.2 Update (`PLZ110_17.0.1.200(CN01)` + `6.12.120-android16`) — Boot Reclaim, Boot Heat, Sensors, Tombstones & 90 W
+
+Full analysis: [`docs/V92-FINDINGS.md`](docs/V92-FINDINGS.md).
+
+- **`watermark_scale_factor` 68 instead of 20:** dada's 11.30 GB `MemTotal` made QTI `post_boot-memory.sh` take its 8 GB branch, which overrode the AOSP value (68) with 20. The patched script treats `RamSizeGB >= 11` as 12 GB. Cold-boot `allocstall_normal`: **610 @158 s → 0 until 57 s, 4 @59 s**. The old `65 -> 20` patch is superseded.
+- **`cos17_thermal_once` v96b:** holds the early-boot efficiency knee until `sys.user.0.ce_available` (futex property wait, no polling, no `service.sh` loop), then restores full frequency. It also plays one 53 ms `IVibrator` boot tick that replaces the 6.6 driver's calibration buzz. It no longer writes swappiness or wsf.
+- **Sensors every boot:** the QSH sub-HAL now aborts on the SEE attribute timeout, before it registers, so init restarts it. **8/8 cold boots = 102 sensors** (before: ~1 boot in 4 had only 2). No `system_server` restart.
+- **No more per-boot `init` tombstone:** the stock QTI DCC rc is gated on `ro.debuggable=1`. Its seclabel doesn't exist on user builds.
+- **OPlus performance HAL** no longer crash-loops every 5 s (5 vendor CIL rules).
+- **90 W wired charging** follows battery temperature, not the CPU-weighted skin sensor (83 battery-keyed `mi_thermald` confs).
+- **Battery UI "Charging speed" row** (notes only): needs a scoped `platform` mac_permissions entry and the `OplusAppPlatform` signature-whitelist entry for your signer.
+- **Removed** the Mi Wallet stack (`Miwallet`, `MITSMClient`, `MINextpay`, `PaymentService`, `UPTsmService`). Google Wallet / HCE payments don't use it.

@@ -1,4 +1,6 @@
-/* Pure-C zero-dependency one-shot thermal/radio/background hygiene helper (cos17_thermal_once v10 / v9.0).
+/* v9.2 (v96b): + boot knee hold until sys.user.0.ce_available (futex property wait) + one boot haptic tick;
+ *   swappiness/watermark writes dropped (CP 81/83).
+ * Pure-C zero-dependency one-shot thermal/radio/background hygiene helper (cos17_thermal_once v10 / v9.0).
  *
  * Rootless-ready (zero polling loops, runs ONCE on sys.boot_completed=1 under u:r:cos17_memkiller:s0,
  * zero SELinux AVCs, zero app removal):
@@ -15,11 +17,15 @@
  *   5. Re-asserts volatile eBPF FIREWALL_CHAIN_OEM_DENY_3 entries on every boot, and gates one-time
  *      persisted hygiene behind persist.sys.cos17.hygiene_ver=90.
  */
+#include <android/log.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <stddef.h>
 #include <string.h>
+#include <stdint.h>
 #include <sys/resource.h>
+#include <sys/system_properties.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -73,6 +79,66 @@ static void run_cmd(char* const argv[]) {
     if (pid > 0) {
         int status = 0;
         (void)waitpid(pid, &status, 0);
+    }
+}
+
+/* fork/exec, capture up to out_sz-1 bytes of stdout (newlines -> spaces), return exit status or -1 */
+static int run_cmd_capture(char* const argv[], char* out, size_t out_sz) {
+    int pfd[2];
+    out[0] = 0;
+    if (pipe(pfd) != 0) return -1;
+    pid_t pid = fork();
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) { dup2(devnull, STDIN_FILENO); dup2(devnull, STDERR_FILENO); }
+        dup2(pfd[1], STDOUT_FILENO);
+        close(pfd[0]); close(pfd[1]);
+        execv(argv[0], argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    if (pid < 0) { close(pfd[0]); return -1; }
+    size_t n = 0; ssize_t r;
+    while (n + 1 < out_sz && (r = read(pfd[0], out + n, out_sz - 1 - n)) > 0) n += (size_t)r;
+    out[n] = 0;
+    for (size_t i = 0; i < n; ++i) if (out[i] == '\n') out[i] = ' ';
+    close(pfd[0]);
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+#define P0_MAX "/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq"
+#define P6_MAX "/sys/devices/system/cpu/cpufreq/policy6/scaling_max_freq"
+#define KNEE_P0 "1785600\n"
+#define KNEE_P6 "1958400\n"
+#define FULL_P0 "3532800\n"
+#define FULL_P6 "4320000\n"
+#define KNEE_MAX_S 180
+
+/* Block on the property futex until key == want or max_s elapses. Event-driven, no polling. */
+static void wait_prop_eq(const char* key, const char* want, int max_s) {
+    struct timespec end;
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    end.tv_sec += max_s;
+    const prop_info* pi = NULL;
+    uint32_t serial = 0;
+    for (;;) {
+        char v[PROP_VALUE_MAX];
+        if (!pi) pi = __system_property_find(key);
+        /* serial starts at 0: the first wait returns at once with the live serial, later waits block */
+        if (pi) {
+            __system_property_read(pi, NULL, v);
+            if (strcmp(v, want) == 0) return;
+        }
+        struct timespec now, rel;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        rel.tv_sec = end.tv_sec - now.tv_sec;
+        rel.tv_nsec = end.tv_nsec - now.tv_nsec;
+        if (rel.tv_nsec < 0) { rel.tv_sec -= 1; rel.tv_nsec += 1000000000L; }
+        if (rel.tv_sec < 0) return;
+        /* pi == NULL: the key does not exist yet; wait on the global serial (any property add/change) */
+        if (!__system_property_wait(pi, serial, &serial, &rel)) return; /* timed out */
     }
 }
 
@@ -237,12 +303,43 @@ static void apply_volatile_ebpf_denylist(void) {
 }
 
 int main(void) {
-    /* 0. Apply rootless anti-kill MGLRU/VM/KGSL efficiency + midas_ostats + dada haptics rail */
+    /* v9.2 boot knee hold: init.cos17_dada_perf.rc caps 1.7856/1.9584 GHz from early-fs and lifts the cap
+     * on sys.boot_completed. Re-apply the same knee while the user is still locked (pre-unlock boot storm,
+     * CP 79: 74 -> 81 C, mi_thermald virtual-skin steps to 1.4 GHz), then restore 3.5328/4.3200 GHz the
+     * instant sys.user.0.ce_available=true (futex wait, no polling), or after KNEE_MAX_S as a safety net. */
+    /* v9.2 boot tick first: one soft IVibrator.perform(CLICK, LIGHT) (53 ms) per boot. The HAL is up long
+     * before sys.boot_completed. Replaces the service.sh wait loop; no retry, no loop. Result goes to logcat. */
+    {
+        char* tk[] = {"/system/bin/service", "call", "android.hardware.vibrator.IVibrator/default", "4",
+                      "i32", "0", "i32", "0", "null", NULL};
+        char out[160];
+        int st = run_cmd_capture(tk, out, sizeof(out));
+        __android_log_print(ANDROID_LOG_INFO, "cos17_thermal_once", "boot tick: status=%d reply=%s", st, out);
+    }
+
+    /* v9.2 boot knee hold: init.cos17_dada_perf.rc caps 1.7856/1.9584 GHz from early-fs and lifts the cap on
+     * sys.boot_completed (+ vendor.post_boot.parsed, which this domain cannot read). One fixed 1.5 s settle so
+     * the rc uncap has run, then re-apply the knee while the user is still locked; restore 3.5328/4.3200 GHz
+     * the instant sys.user.0.ce_available=true (futex wait, no polling), or after KNEE_MAX_S as a safety net. */
+    int knee = 0;
+    {
+        char ce[PROP_VALUE_MAX];
+        get_prop_safe("sys.user.0.ce_available", ce, sizeof(ce));
+        if (strcmp(ce, "true") != 0) {
+            usleep(1500000);
+            write_node(P0_MAX, KNEE_P0);
+            write_node(P6_MAX, KNEE_P6);
+            knee = 1;
+            __android_log_print(ANDROID_LOG_INFO, "cos17_thermal_once", "boot knee hold 1785600/1958400");
+        }
+    }
+
+    /* 0. Apply rootless anti-kill MGLRU/VM/KGSL efficiency + midas_ostats + dada haptics rail.
+     * v9.2: swappiness / watermark_scale_factor are no longer written here (swappiness is SELinux-denied for
+     * this domain; wsf is owned by AOSP extra_free_kbytes.sh = 68, see v9.2-CHANGELOG CP 81/83). */
     write_node("/sys/kernel/mm/lru_gen/min_ttl_ms", "0\n");
-    write_node("/proc/sys/vm/swappiness", "100\n");
     write_node("/proc/sys/vm/page-cluster", "0\n");
     write_node("/proc/sys/vm/vfs_cache_pressure", "50\n");
-    write_node("/proc/sys/vm/watermark_scale_factor", "50\n");
     write_node("/proc/sys/vm/stat_interval", "10\n");
     write_node("/proc/sys/vm/dirty_writeback_centisecs", "1500\n");
     write_node("/proc/sys/vm/dirty_expire_centisecs", "3000\n");
@@ -262,6 +359,13 @@ int main(void) {
         run_cmd(a3);
         run_cmd(a4);
         apply_volatile_ebpf_denylist();
+    }
+
+    if (knee) {
+        wait_prop_eq("sys.user.0.ce_available", "true", KNEE_MAX_S);
+        write_node(P0_MAX, FULL_P0);
+        write_node(P6_MAX, FULL_P6);
+        __android_log_print(ANDROID_LOG_INFO, "cos17_thermal_once", "unlock: restored 3532800/4320000");
     }
 
     char cur_ver[32];

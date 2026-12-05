@@ -139,7 +139,7 @@ Verified after a full clean flash (`fastboot flash super` + `erase userdata` + `
 
 ## 8. `v9.0` (`PLZ110_17.0.1.200(CN01)`) ART Boot-Image, Reboot Thermal, Dual-Scenario SystemUI & Haptics v3 Telemetry
 
-### 8.1 ART Boot-Image & Dual-Scenario SystemUI Benchmarks (Live on `d90f8986`)
+### 8.1 ART Boot-Image & Dual-Scenario SystemUI Benchmarks (Live on the dada test device)
 
 | Metric | BEFORE (Stale Prebuilt `boot-*` / Imageless) | AFTER (`v9.0` Unified `boot.{art,oat,vdex}` + `speed` AOT) | Verdict |
 | :--- | :---: | :---: | :---: |
@@ -176,7 +176,7 @@ Verified after a full clean flash (`fastboot flash super` + `erase userdata` + `
 
 ---
 
-## v9.0 Batch-2 Live Telemetry (`PLZ110_17.0.1.200(CN01)`, `d90f8986`)
+## v9.0 Batch-2 Live Telemetry (`PLZ110_17.0.1.200(CN01)`, dada test device)
 
 ### 1. Idle Cooling Under USB + 5G (`rmnet_data1`) + Wi-Fi Hotspot (`wlan2`) + OLED OFF
 | Metric (30s Window) | BEFORE (`v9.0` initial) | AFTER (`cos17_thermal_once` v12 + `xtouch_tune` v2 + `bwmon/memlat=20` + `p0=384M`) | Delta |

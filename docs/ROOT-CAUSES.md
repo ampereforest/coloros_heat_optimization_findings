@@ -107,6 +107,8 @@ This document catalogs every root cause identified through live thermal, CPU/GPU
 
 ## 5. Memory VM (`swappiness=60`, `wsf=20`), Post-CE ART Dexopt & Setup Wizard Haptics
 
+> **v9.2 update:** the `wsf=20` fix below is superseded. On dada (`RamSizeGB=11`) it put boot watermarks only 22/44 MB above min, which caused direct-reclaim stalls (`allocstall_normal` 610 @158 s). The current patch routes `RamSizeGB >= 11` into the 12 GB branch so the AOSP value (68) holds (0–4 stalls). See [`V92-FINDINGS.md`](V92-FINDINGS.md) §1.
+
 ### 5.1 `kswapd0` Reclaim Thrashing & `cos17_daemons.rc` `swappiness=100` Conflict (`v7.3.1` Fix #2)
 - **Root Cause:** Stock `vendor/bin/init.kernel.post_boot-memory.sh` set `vm.swappiness=100` and `WatermarkScale=65` (`kswapd0` burned `20.72 s` during a 4-min scroll test). In `v7.3`, a clean-flash forensic audit (`HEAT-CHECK.md`) caught a subtle secondary override: `vendor/etc/init/cos17_daemons.rc` line 52 still wrote `write /proc/sys/vm/swappiness 100` when `persist.sys.oplus.disable_mem_killer=0`, overriding `init.cos17_dada_perf.rc` and causing `1,746,708` boot-time swap-outs (`kswapd0` `56 s` CPU) with `6.82 GB` RAM available!
 - **Fix:** `patches/04-memory-vm-props/vendor_post_boot_memory_watermark.patch` (`WatermarkScale=20`) + `src/init/cos17_daemons.rc` (`v7.3.1`: `disable_mem_killer=0` now writes **`swappiness 60`**, keeping `disable_mem_killer=1` Developer Options toggle intact) -> **`kswapd` settled delta `0` ticks (`pgscan=0`, `pswpout=0`)**.

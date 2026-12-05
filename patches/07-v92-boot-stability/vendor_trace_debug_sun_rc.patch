@@ -1,0 +1,21 @@
+# Patch: Gate the QTI Coresight DCC dump service to debuggable builds (stops one init SIGABRT tombstone per boot)
+# Target Path: /vendor/etc/init/trace.debug-sun.rc (stock QTI, 20 lines)
+# Why: the rc starts dcc_dump-script-8750 (/vendor/bin/sh /vendor/bin/dcc-script.sh) on
+#   vendor.all.modules.ready=1 with seclabel u:r:vendor-qti-testscripts:s0. That domain does not exist in a
+#   user build's policy, so init's forked child dies at setexeccon (LogMessage FATAL -> SIGABRT) about 9.8 s
+#   into every boot and leaves an "init second_stage" tombstone pair. The script never ran on user builds,
+#   so gating it on ro.debuggable=1 loses no function.
+# Apply: patch -p1 < vendor_trace_debug_sun_rc.patch
+#
+--- a/vendor/etc/init/trace.debug-sun.rc
++++ b/vendor/etc/init/trace.debug-sun.rc
+@@ -1,7 +1,7 @@
+-on property:vendor.all.modules.ready=1 && property:ro.soc.model=SM8750
++on property:vendor.all.modules.ready=1 && property:ro.soc.model=SM8750 && property:ro.debuggable=1
+     start dcc_dump-script-8750
+ 
+-on property:vendor.all.modules.ready=1 && property:ro.soc.model=SM8735
++on property:vendor.all.modules.ready=1 && property:ro.soc.model=SM8735 && property:ro.debuggable=1
+     start dcc_dump-script-8735
+ 
+ # Coresight early boot service

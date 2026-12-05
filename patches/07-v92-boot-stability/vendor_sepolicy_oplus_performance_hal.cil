@@ -1,0 +1,12 @@
+;; v9.2: stop the OPlus performance AIDL HAL crash-loop (vendor/etc/selinux/vendor_sepolicy.cil).
+;; /odm/bin/hw/vendor-oplus-hardware-performance-V1-service runs as hal_allocator_default (its exec is
+;; labelled hal_allocator_default_exec). Its addService() of
+;; vendor.oplus.hardware.performance.IPerformance/default is denied, the binary aborts
+;; ("Check failed: status == STATUS_OK"), and init restarts it every ~5 s (one tombstone each time).
+;; Requires a service type for the interface (vendor_service_contexts line +
+;; (type vendor_hal_oplus_performance_service) in service_manager_type).
+(allow hal_allocator_default vendor_hal_oplus_performance_service (service_manager (add)))
+(allow system_server vendor_hal_oplus_performance_service (service_manager (find)))
+(allow surfaceflinger vendor_hal_oplus_performance_service (service_manager (find)))
+(allow audioserver vendor_hal_oplus_performance_service (service_manager (find)))
+(allow platform_app vendor_hal_oplus_performance_service (service_manager (find)))
